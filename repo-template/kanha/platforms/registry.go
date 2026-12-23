@@ -192,6 +192,19 @@ func searchQuery(q string, video bool) ([]*state.Track, error) {
 		}
 	}
 
+	// Fast no-key JioSaavn first for audio queries; video always uses YouTube/yt-dlp
+	if !video {
+		if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
+			saavn := saavnRaw.(*JioSaavnPlatform)
+			if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
+				logger.Infof("[search] JioSaavn matched %q -> %q", q, tracks[0].Title)
+				return []*state.Track{tracks[0]}, nil
+			} else if err != nil {
+				logger.Debugf("[search] JioSaavn miss for %q: %v", q, err)
+			}
+		}
+	}
+
 	yt, ok := GetPlatform(PlatformYouTube)
 	if !ok {
 		return nil, errors.New("youtube platform not registered")
