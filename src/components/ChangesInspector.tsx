@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react';
-import {Check, Copy, Search} from 'lucide-react';
+import {Check, Copy, Download, Search} from 'lucide-react';
 import type {FileChangePreview, PreviewResponse} from '../../shared/rebrandConfig.ts';
 
 interface ChangesInspectorProps {
@@ -22,7 +22,7 @@ type CodeTab = 'sample.env' | 'render.yaml' | 'README.md';
 export function ChangesInspector({preview, loading}: ChangesInspectorProps) {
   const [activeCategory, setActiveCategory] = useState<'All' | FileChangePreview['category']>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [codeTab, setCodeTab] = useState<CodeTab>('sample.env');
+  const [codeTab, setCodeTab] = useState<CodeTab>('README.md');
   const [copiedTab, setCopiedTab] = useState<CodeTab | null>(null);
 
   const filteredChanges = useMemo(() => {
@@ -56,6 +56,19 @@ export function ChangesInspector({preview, loading}: ChangesInspectorProps) {
     } catch {
       // Clipboard unavailable in restricted context
     }
+  };
+
+  const handleDownloadCode = () => {
+    if (!activeCodeContent) return;
+    const blob = new Blob([activeCodeContent], {type: 'text/plain;charset=utf-8'});
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = codeTab;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
   };
 
   return (
@@ -198,24 +211,35 @@ export function ChangesInspector({preview, loading}: ChangesInspectorProps) {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={handleCopyCode}
-            disabled={!activeCodeContent}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#10141E] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-slate-700 hover:text-white disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {copiedTab === codeTab ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" />
-                Copy {codeTab}
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadCode}
+              disabled={!activeCodeContent}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#10141E] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-slate-700 hover:text-white disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download {codeTab}
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              disabled={!activeCodeContent}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#10141E] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-slate-700 hover:text-white disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedTab === codeTab ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy {codeTab}
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         <pre className="mt-3 max-h-[360px] overflow-auto rounded-xl border border-slate-800/90 bg-[#0D111A] p-5 font-mono text-xs leading-relaxed text-slate-200">
