@@ -168,15 +168,16 @@ func (y *YtdlpPlatform) Download(
 		}
 	}
 
-	buildArgs := func(extra []string) []string {
+	buildArgs := func(extra []string, useCookies bool) []string {
 		args := []string{
 			"--no-playlist",
 			"--no-part",
 			"--no-mtime",
+			"--force-ipv4",
 			"--geo-bypass",
 			"--no-warnings",
 			"--no-check-certificate",
-			"--socket-timeout", "12",
+			"--socket-timeout", "10",
 			"--retries", "1",
 			"--fragment-retries", "1",
 			"--concurrent-fragments", "8",
@@ -188,14 +189,14 @@ func (y *YtdlpPlatform) Download(
 		}
 		if track.Video {
 			args = append(args,
-				"-f", "b[height<=480]/bv*[height<=480]+ba/b[height<=720]/b",
+				"-f", "best[height<=720][ext=mp4]/bv*[height<=720]+ba/b[height<=480]/b",
 			)
 		} else {
 			args = append(args,
-				"-f", "ba[ext=m4a]/ba[abr<=160]/ba/bestaudio/best",
+				"-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
 			)
 		}
-		if cookieFile != "" {
+		if useCookies && cookieFile != "" {
 			args = append(args, "--cookies", cookieFile)
 		}
 		args = append(args, extra...)
@@ -203,9 +204,9 @@ func (y *YtdlpPlatform) Download(
 		return args
 	}
 
-	attemptTimeout := 35 * time.Second
+	attemptTimeout := 15 * time.Second
 	if track.Video {
-		attemptTimeout = 90 * time.Second
+		attemptTimeout = 40 * time.Second
 	}
 
 	runOnce := func(args []string) (string, error) {
@@ -229,20 +230,49 @@ func (y *YtdlpPlatform) Download(
 		if p == "" {
 			return "", errors.New("yt-dlp produced no output file")
 		}
+		if info, serr := os.Stat(p); serr != nil || info.Size() < minValidDownloadBytes {
+			findAndRemove(track)
+			return "", errors.New("yt-dlp output file too small or corrupt")
+		}
 		return p, nil
 	}
 
-	p, err := runOnce(buildArgs(nil))
-	if err != nil && isYT && ctx.Err() == nil {
-		logger.Warnf("YtDlp: primary YouTube download failed (%v), retrying with android/web player client", err)
-		p, err = runOnce(buildArgs([]string{"--extractor-args", "youtube:player_client=android,web"}))
+	type attempt struct {
+		label      string
+		extra      []string
+		useCookies bool
 	}
-	if err != nil {
-		return "", err
+	attempts := []attempt{
+		{label: "default", useCookies: cookieFile != ""},
+	}
+	if isYT {
+		attempts = append(attempts,
+			attempt{label: "mweb,tv", extra: []string{"--extractor-args", "youtube:player_client=mweb,tv"}, useCookies: false},
+			attempt{label: "tv,web_safari", extra: []string{"--extractor-args", "youtube:player_client=tv,web_safari"}, useCookies: false},
+		)
 	}
 
-	logger.Infof("YtDlp: downloaded %s", p)
-	return p, nil
+	var (
+		p       string
+		lastErr error
+	)
+	for i, a := range attempts {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		var err error
+		p, err = runOnce(buildArgs(a.extra, a.useCookies))
+		if err == nil {
+			logger.Infof("YtDlp: downloaded %s (client=%s)", p, a.label)
+			return p, nil
+		}
+		lastErr = err
+		if i+1 < len(attempts) {
+			logger.Warnf("YtDlp: client=%s failed (%v), rotating to %s", a.label, err, attempts[i+1].label)
+		}
+	}
+
+	return "", lastErr
 }
 
 func (y *YtdlpPlatform) extractMetadata(urlStr string) (*ytdlpInfo, error) {
@@ -331,7 +361,7 @@ func (y *YtdlpPlatform) SearchSoundCloud(query string) (*state.Track, error) {
 
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "yt-dlp",
-		"-j", "--no-playlist", "--no-warnings", "--no-check-certificate",
+		"-j", "--no-playlist", "--force-ipv4", "--no-warnings", "--no-check-certificate",
 		"--socket-timeout", "10",
 		"scsearch1:"+q,
 	)

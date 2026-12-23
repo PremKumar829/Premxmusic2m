@@ -137,26 +137,51 @@ func Download(
 			return path, nil
 		}
 
-		if isDownloadCancelled(err) {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		var tdErr *td.Error
+		if errors.As(err, &tdErr) && strings.Contains(strings.ToLower(tdErr.Message), "cancel") {
 			return "", err
 		}
 
 		errs = append(errs, string(p.Name())+": "+err.Error())
 	}
 
-	// Audio fallback: if YouTube downloaders failed (e.g. missing cookies / API limit), try SoundCloud via yt-dlp
+	// Audio fallback chain when all YouTube downloaders fail (e.g. IP bot-check / API timeout)
 	if track.Source == PlatformYouTube && !track.Video && ctx.Err() == nil && strings.TrimSpace(track.Title) != "" {
-		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
-			ytdlp := ytdlpRaw.(*YtdlpPlatform)
-			if scTrack, scErr := ytdlp.SearchSoundCloud(track.Title); scErr == nil && scTrack != nil {
-				logger.Infof("[Download] YouTube failed, falling back to SoundCloud -> %q", scTrack.Title)
-				if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
-					return scPath, nil
-				} else {
-					errs = append(errs, "SoundCloud: "+dlErr.Error())
+		cleanTitle := cleanTitleForFallback(track.Title)
+		if cleanTitle == "" {
+			cleanTitle = strings.TrimSpace(track.Title)
+		}
+
+		if !shouldSkipJioSaavn(track.Title) {
+			if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
+				saavn := saavnRaw.(*JioSaavnPlatform)
+				if sTracks, sErr := saavn.Search(cleanTitle, 1); sErr == nil && len(sTracks) > 0 {
+					logger.Infof("[Download] YouTube failed, falling back to JioSaavn -> %q", sTracks[0].Title)
+					if sPath, dlErr := saavn.Download(ctx, sTracks[0], msg); dlErr == nil {
+						return sPath, nil
+					} else {
+						errs = append(errs, "JioSaavn: "+dlErr.Error())
+					}
 				}
-			} else if scErr != nil {
-				errs = append(errs, "SoundCloudSearch: "+scErr.Error())
+			}
+		}
+
+		if ctx.Err() == nil {
+			if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
+				ytdlp := ytdlpRaw.(*YtdlpPlatform)
+				if scTrack, scErr := ytdlp.SearchSoundCloud(cleanTitle); scErr == nil && scTrack != nil {
+					logger.Infof("[Download] YouTube failed, falling back to SoundCloud -> %q", scTrack.Title)
+					if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
+						return scPath, nil
+					} else {
+						errs = append(errs, "SoundCloud: "+dlErr.Error())
+					}
+				} else if scErr != nil {
+					errs = append(errs, "SoundCloudSearch: "+scErr.Error())
+				}
 			}
 		}
 	}
@@ -212,20 +237,7 @@ func searchQuery(q string, video bool) ([]*state.Track, error) {
 		}
 	}
 
-	// Fast no-key JioSaavn first for standard official audio queries;
-	// skip JioSaavn for remixes/lofi/slowed/etc. so YouTube/SoundCloud return the exact version.
-	if !video && !shouldSkipJioSaavn(q) {
-		if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
-			saavn := saavnRaw.(*JioSaavnPlatform)
-			if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
-				logger.Infof("[search] JioSaavn matched %q -> %q", q, tracks[0].Title)
-				return []*state.Track{tracks[0]}, nil
-			} else if err != nil {
-				logger.Debugf("[search] JioSaavn miss for %q: %v", q, err)
-			}
-		}
-	}
-
+	// YouTube FIRST for exact song matches, remixes, lofi, Bhojpuri, official videos & best quality
 	yt, ok := GetPlatform(PlatformYouTube)
 	if ok {
 		if tracks, err := yt.Get(q, video); err == nil && len(tracks) > 0 {
@@ -234,12 +246,23 @@ func searchQuery(q string, video bool) ([]*state.Track, error) {
 		}
 	}
 
+	// Secondary search fallback if YouTube search fails
+	if !video && !shouldSkipJioSaavn(q) {
+		if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
+			saavn := saavnRaw.(*JioSaavnPlatform)
+			if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
+				logger.Infof("[search] JioSaavn fallback matched %q -> %q", q, tracks[0].Title)
+				return []*state.Track{tracks[0]}, nil
+			}
+		}
+	}
+
 	// Free no-cookie fallback for audio: SoundCloud via yt-dlp
 	if !video {
 		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
 			ytdlp := ytdlpRaw.(*YtdlpPlatform)
 			if scTrack, err := ytdlp.SearchSoundCloud(q); err == nil && scTrack != nil {
-				logger.Infof("[search] SoundCloud matched %q -> %q", q, scTrack.Title)
+				logger.Infof("[search] SoundCloud fallback matched %q -> %q", q, scTrack.Title)
 				return []*state.Track{scTrack}, nil
 			}
 		}

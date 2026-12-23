@@ -42,10 +42,10 @@ import (
 )
 
 const (
-	audioDownloadTimeout  = 45 * time.Second
-	audioAttemptTimeout   = 20 * time.Second
-	videoDownloadTimeout  = 120 * time.Second
-	videoAttemptTimeout   = 60 * time.Second
+	audioDownloadTimeout  = 25 * time.Second
+	audioAttemptTimeout   = 12 * time.Second
+	videoDownloadTimeout  = 60 * time.Second
+	videoAttemptTimeout   = 30 * time.Second
 	minValidDownloadBytes = 10_000
 )
 
@@ -251,7 +251,7 @@ func (r *RiteshApiPlatform) Download(
 
 	apiURL := getRiteshBaseURL()
 	apiKey := strings.TrimSpace(config.RiteshAPIKey)
-	dtype, quality, ext, timeout, attemptTimeout := "audio", "128k", ".mp3", audioDownloadTimeout, audioAttemptTimeout
+	dtype, quality, ext, timeout, attemptTimeout := "audio", "192k", ".mp3", audioDownloadTimeout, audioAttemptTimeout
 	if track.Video {
 		dtype, quality, ext, timeout, attemptTimeout = "video", "480p", ".mp4", videoDownloadTimeout, videoAttemptTimeout
 	}

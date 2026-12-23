@@ -125,6 +125,16 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+func cleanTitleForFallback(title string) string {
+	t := strings.TrimSpace(title)
+	for _, sep := range []string{"|", "(", "[", "—", " - official", " - Official", " - Full", " - full", " - Lyrical", " - lyrical"} {
+		if idx := strings.Index(t, sep); idx > 2 {
+			t = t[:idx]
+		}
+	}
+	return strings.TrimSpace(t)
+}
+
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {

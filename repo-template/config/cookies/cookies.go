@@ -70,6 +70,8 @@ func downloadCookieFile(rawURL string) error {
 	fetchURL := rawURL
 	if strings.Contains(lower, "batbin.me/") && !strings.Contains(lower, "/raw/") {
 		fetchURL = "https://batbin.me/raw/" + id
+	} else if strings.Contains(lower, "pastebin.com/") && !strings.Contains(lower, "/raw/") {
+		fetchURL = "https://pastebin.com/raw/" + id
 	} else if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 		fetchURL = "https://batbin.me/raw/" + id
 	}
@@ -102,6 +104,22 @@ func downloadCookieFile(rawURL string) error {
 		)
 	}
 
+	raw, err := os.ReadFile(filePath)
+	if err != nil || len(raw) < 20 {
+		os.Remove(filePath)
+		return fmt.Errorf("cookie file from %s is empty or invalid", fetchURL)
+	}
+	trimmed := strings.ToLower(strings.TrimSpace(string(raw)))
+	if strings.HasPrefix(trimmed, "<!doctype") || strings.HasPrefix(trimmed, "<html") {
+		os.Remove(filePath)
+		return fmt.Errorf("cookie url %s returned HTML instead of raw cookies.txt", fetchURL)
+	}
+	if !strings.Contains(string(raw), "\t") {
+		os.Remove(filePath)
+		return fmt.Errorf("cookie file from %s is not in Netscape tab-separated format", fetchURL)
+	}
+
+	logger.Infof("Loaded cookie file from %s (%d bytes)", fetchURL, len(raw))
 	return nil
 }
 

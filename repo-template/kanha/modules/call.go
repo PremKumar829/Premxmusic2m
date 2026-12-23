@@ -150,7 +150,7 @@ func streamEndHandler(
 		filePath = r.FilePath()
 	} else {
 		const maxRetries = 5
-		const downloadTimeout = 60 * time.Second
+		const downloadTimeout = 90 * time.Second
 		for attempt := 0; attempt < maxRetries; attempt++ {
 			dlCtx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
 			filePath, dlErr = platforms.Download(dlCtx, t, statusMsg)
@@ -224,27 +224,29 @@ func pickAutoplayCandidate(chatID int64, cur *state.Track) *state.Track {
 
 	var candidates []*state.Track
 
-	mixPlaylistID := cur.ID
-	if !strings.HasPrefix(mixPlaylistID, "RD") {
-		mixPlaylistID = "RD" + cur.ID
-	}
+	if cur.Source == platforms.PlatformYouTube && len(cur.ID) == 11 {
+		mixPlaylistID := cur.ID
+		if !strings.HasPrefix(mixPlaylistID, "RD") {
+			mixPlaylistID = "RD" + cur.ID
+		}
 
-	mix, err := platforms.GetYouTubeMixPlaylist(context.Background(), mixPlaylistID)
-	if err == nil && len(mix) > 0 {
-		for i, t := range mix {
-			if i >= 15 {
-				break
-			}
-			if t.ID != "" && t.ID != cur.ID && !apIsPlayed(chatID, t.ID) {
-				candidates = append(candidates, t)
+		mix, err := platforms.GetYouTubeMixPlaylist(context.Background(), mixPlaylistID)
+		if err == nil && len(mix) > 0 {
+			for i, t := range mix {
+				if i >= 15 {
+					break
+				}
+				if t.ID != "" && t.ID != cur.ID && !apIsPlayed(chatID, t.ID) {
+					candidates = append(candidates, t)
+				}
 			}
 		}
 	}
 
 	if len(candidates) == 0 {
 		cleanTitle := cleanSongTitleForSearch(cur.Title)
-		logger.Infof("[Autoplay] Radio mix empty for %s, falling back to smart search: %q", cur.Title, cleanTitle)
-		query := fmt.Sprintf("%s similar songs", cleanTitle)
+		logger.Infof("[Autoplay] Radio mix empty/skipped for %s, falling back to smart search: %q", cur.Title, cleanTitle)
+		query := fmt.Sprintf("%s song", cleanTitle)
 		if searchTracks, sErr := platforms.SearchTracks(query, false); sErr == nil && len(searchTracks) > 0 {
 			for _, t := range searchTracks {
 				if t.ID != "" && t.ID != cur.ID && !apIsPlayed(chatID, t.ID) {
