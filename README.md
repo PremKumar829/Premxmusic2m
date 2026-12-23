@@ -260,7 +260,6 @@ Premxmusic2m/
 ## 📜 License
 
 Distributed under the **GNU General Public License v3.0**. See the [`LICENSE`](./repo-template/LICENSE) file for full details.
-Based on upstream open-source work by [Kanha-Team/KanhaMusic](https://github.com/Kanha-Team/KanhaMusic) (Copyright (C) 2026 Kanha).
 
 <p align="center">
   <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,19,26&height=100&section=footer" width="100%"/>
