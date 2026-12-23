@@ -42,8 +42,10 @@ import (
 )
 
 const (
-	audioDownloadTimeout  = 300 * time.Second
-	videoDownloadTimeout  = 600 * time.Second
+	audioDownloadTimeout  = 45 * time.Second
+	audioAttemptTimeout   = 20 * time.Second
+	videoDownloadTimeout  = 120 * time.Second
+	videoAttemptTimeout   = 60 * time.Second
 	minValidDownloadBytes = 10_000
 )
 
@@ -249,9 +251,9 @@ func (r *RiteshApiPlatform) Download(
 
 	apiURL := getRiteshBaseURL()
 	apiKey := strings.TrimSpace(config.RiteshAPIKey)
-	dtype, quality, ext, timeout := "audio", "320k", ".mp3", audioDownloadTimeout
+	dtype, quality, ext, timeout, attemptTimeout := "audio", "128k", ".mp3", audioDownloadTimeout, audioAttemptTimeout
 	if track.Video {
-		dtype, quality, ext, timeout = "video", "720p", ".mp4", videoDownloadTimeout
+		dtype, quality, ext, timeout, attemptTimeout = "video", "480p", ".mp4", videoDownloadTimeout, videoAttemptTimeout
 	}
 
 	dctx, cancel := context.WithTimeout(ctx, timeout)
@@ -276,8 +278,10 @@ func (r *RiteshApiPlatform) Download(
 
 	downloadToFile := func(targetURL string) (*restyResponseCheck, error) {
 		os.Remove(path)
+		actx, acancel := context.WithTimeout(dctx, attemptTimeout)
+		defer acancel()
 		rResp, err := downloadRC.R().
-			SetContext(dctx).
+			SetContext(actx).
 			SetHeader("User-Agent", "PrimeXMusic/1.0").
 			SetResponseSaveFileName(path).
 			Get(targetURL)
@@ -341,15 +345,13 @@ func (r *RiteshApiPlatform) Download(
 		return path, nil
 	}
 
-	// Build ordered download candidates: primary quality, lighter quality, and musicbot redirect
+	// Build ordered download candidates fastest-first so songs start quickly
 	candidates := []string{
 		fmt.Sprintf("%s/download?query=%s&dl_type=%s&quality=%s&api_key=%s",
 			apiURL, url.QueryEscape(track.ID), dtype, quality, url.QueryEscape(apiKey)),
 	}
 	if !track.Video {
 		candidates = append(candidates,
-			fmt.Sprintf("%s/download?query=%s&dl_type=audio&quality=128k&api_key=%s",
-				apiURL, url.QueryEscape(track.ID), url.QueryEscape(apiKey)),
 			fmt.Sprintf("%s/api/musicbot/play/%s?api_key=%s",
 				apiURL, url.PathEscape(track.ID), url.QueryEscape(apiKey)),
 		)
@@ -357,13 +359,16 @@ func (r *RiteshApiPlatform) Download(
 
 	var lastErr error
 	for i, candidateURL := range candidates {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		logger.Infof("[RiteshApi] Downloading track %s (%s, attempt %d/%d) from %s",
 			track.ID, dtype, i+1, len(candidates), apiURL)
 
 		check, err := downloadToFile(candidateURL)
 		if err != nil {
-			if isDownloadCancelled(err) {
-				return "", err
+			if ctx.Err() != nil {
+				return "", ctx.Err()
 			}
 			lastErr = err
 			logger.Warnf("[RiteshApi] Attempt %d failed for %s: %v", i+1, track.ID, err)

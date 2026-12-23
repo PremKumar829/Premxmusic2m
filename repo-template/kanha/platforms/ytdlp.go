@@ -172,9 +172,14 @@ func (y *YtdlpPlatform) Download(
 		args := []string{
 			"--no-playlist",
 			"--no-part",
+			"--no-mtime",
 			"--geo-bypass",
 			"--no-warnings",
 			"--no-check-certificate",
+			"--socket-timeout", "12",
+			"--retries", "1",
+			"--fragment-retries", "1",
+			"--concurrent-fragments", "8",
 			"-q",
 			"-o", getPath(track, ".%(ext)s"),
 		}
@@ -183,13 +188,11 @@ func (y *YtdlpPlatform) Download(
 		}
 		if track.Video {
 			args = append(args,
-				"-f", "b[height>=360][height<=720]/bv*[height>=360][height<=720]+ba/b",
+				"-f", "b[height<=480]/bv*[height<=480]+ba/b[height<=720]/b",
 			)
 		} else {
 			args = append(args,
-				"-f", "ba[abr>=128]/ba/bestaudio/best",
-				"-x",
-				"--concurrent-fragments", "4",
+				"-f", "ba[ext=m4a]/ba[abr<=160]/ba/bestaudio/best",
 			)
 		}
 		if cookieFile != "" {
@@ -200,15 +203,22 @@ func (y *YtdlpPlatform) Download(
 		return args
 	}
 
+	attemptTimeout := 35 * time.Second
+	if track.Video {
+		attemptTimeout = 90 * time.Second
+	}
+
 	runOnce := func(args []string) (string, error) {
+		actx, acancel := context.WithTimeout(ctx, attemptTimeout)
+		defer acancel()
 		var stdout, stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+		cmd := exec.CommandContext(actx, "yt-dlp", args...)
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
 			findAndRemove(track)
-			if isDownloadCancelled(err) {
-				return "", err
+			if ctx.Err() != nil {
+				return "", ctx.Err()
 			}
 			return "", fmt.Errorf(
 				"yt-dlp failed: %w | stderr: %s",
@@ -223,7 +233,7 @@ func (y *YtdlpPlatform) Download(
 	}
 
 	p, err := runOnce(buildArgs(nil))
-	if err != nil && isYT && !isDownloadCancelled(err) {
+	if err != nil && isYT && ctx.Err() == nil {
 		logger.Warnf("YtDlp: primary YouTube download failed (%v), retrying with android/web player client", err)
 		p, err = runOnce(buildArgs([]string{"--extractor-args", "youtube:player_client=android,web"}))
 	}

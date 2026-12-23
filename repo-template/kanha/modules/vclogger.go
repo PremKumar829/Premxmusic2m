@@ -20,6 +20,7 @@ package modules
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -35,17 +36,28 @@ import (
 	"KanhaMusic/kanha/utils"
 )
 
+type vcParticipantInfo struct {
+	ID         int64
+	BotChatID  int64
+	IsChannel  bool
+	Name       string
+	Username   string
+	AccessHash int64
+}
+
 type vcLoggerState struct {
-	mu            sync.RWMutex
-	activeChats   map[int64]context.CancelFunc
-	activeUsers   map[int64]map[int64]bool
-	userJoinCount map[string]int
+	mu              sync.RWMutex
+	activeChats     map[int64]context.CancelFunc
+	activeUsers     map[int64]map[int64]bool
+	participantInfo map[int64]map[int64]*vcParticipantInfo
+	userJoinCount   map[string]int
 }
 
 var vcLogger = &vcLoggerState{
-	activeChats:   make(map[int64]context.CancelFunc),
-	activeUsers:   make(map[int64]map[int64]bool),
-	userJoinCount: make(map[string]int),
+	activeChats:     make(map[int64]context.CancelFunc),
+	activeUsers:     make(map[int64]map[int64]bool),
+	participantInfo: make(map[int64]map[int64]*vcParticipantInfo),
+	userJoinCount:   make(map[string]int),
 }
 
 func init() {
@@ -87,6 +99,7 @@ func (s *vcLoggerState) stop(chatID int64) bool {
 		cancel()
 		delete(s.activeChats, chatID)
 		delete(s.activeUsers, chatID)
+		delete(s.participantInfo, chatID)
 	}
 	prefix := fmt.Sprintf("%d:", chatID)
 	for k := range s.userJoinCount {
@@ -101,6 +114,7 @@ func (s *vcLoggerState) stop(chatID int64) bool {
 func (s *vcLoggerState) resetActiveUsers(chatID int64) {
 	s.mu.Lock()
 	s.activeUsers[chatID] = make(map[int64]bool)
+	s.participantInfo[chatID] = make(map[int64]*vcParticipantInfo)
 	s.mu.Unlock()
 }
 
@@ -139,7 +153,7 @@ func (s *vcLoggerState) monitor(ctx context.Context, chatID int64) {
 				continue
 			}
 
-			participants, err := fetchVCParticipants(ass, chatID)
+			participants, infoMap, err := fetchVCParticipants(ass, chatID)
 			if err != nil {
 				if tg.MatchError(err, "CHANNEL_INVALID") || tg.MatchError(err, "CHAT_ID_INVALID") {
 					logger.Warnf("[vclogger] chat %d invalid, stopping: %v", chatID, err)
@@ -169,6 +183,16 @@ func (s *vcLoggerState) monitor(ctx context.Context, chatID int64) {
 			}
 
 			s.mu.Lock()
+			prevInfo := s.participantInfo[chatID]
+			mergedInfo := make(map[int64]*vcParticipantInfo, len(prevInfo)+len(infoMap))
+			for k, v := range prevInfo {
+				mergedInfo[k] = v
+			}
+			for k, v := range infoMap {
+				mergedInfo[k] = v
+			}
+			s.participantInfo[chatID] = mergedInfo
+
 			oldUsers, exists := s.activeUsers[chatID]
 			if !exists {
 				s.activeUsers[chatID] = newUsers
@@ -183,24 +207,24 @@ func (s *vcLoggerState) monitor(ctx context.Context, chatID int64) {
 			// Joined users
 			for uid := range newUsers {
 				if !oldUsers[uid] {
-					go sendVCLog(chatID, uid, ass, true, total)
+					go sendVCLog(chatID, uid, mergedInfo[uid], ass, true, total)
 				}
 			}
 
 			// Left users
 			for uid := range oldUsers {
 				if !newUsers[uid] {
-					go sendVCLog(chatID, uid, ass, false, total)
+					go sendVCLog(chatID, uid, mergedInfo[uid], ass, false, total)
 				}
 			}
 		}
 	}
 }
 
-func fetchVCParticipants(ass *core.Assistant, chatID int64) ([]*tg.GroupCallParticipant, error) {
+func fetchVCParticipants(ass *core.Assistant, chatID int64) ([]*tg.GroupCallParticipant, map[int64]*vcParticipantInfo, error) {
 	peer, err := ass.Client.ResolvePeer(chatID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var call tg.InputGroupCall
@@ -211,7 +235,7 @@ func fetchVCParticipants(ass *core.Assistant, chatID int64) ([]*tg.GroupCallPart
 			AccessHash: p.AccessHash,
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if ch, ok := full.FullChat.(*tg.ChannelFull); ok {
 			call = ch.Call
@@ -219,7 +243,7 @@ func fetchVCParticipants(ass *core.Assistant, chatID int64) ([]*tg.GroupCallPart
 	case *tg.InputPeerChat:
 		full, err := ass.Client.MessagesGetFullChat(p.ChatID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if ch, ok := full.FullChat.(*tg.ChatFullObj); ok {
 			call = ch.Call
@@ -227,7 +251,7 @@ func fetchVCParticipants(ass *core.Assistant, chatID int64) ([]*tg.GroupCallPart
 	}
 
 	if call == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	res, err := ass.Client.PhoneGetGroupParticipants(
@@ -238,10 +262,49 @@ func fetchVCParticipants(ass *core.Assistant, chatID int64) ([]*tg.GroupCallPart
 		100,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return res.Participants, nil
+	infoMap := make(map[int64]*vcParticipantInfo, len(res.Users)+len(res.Chats))
+	for _, u := range res.Users {
+		if uo, ok := u.(*tg.UserObj); ok && uo != nil {
+			name := strings.TrimSpace(uo.FirstName + " " + uo.LastName)
+			infoMap[uo.ID] = &vcParticipantInfo{
+				ID:         uo.ID,
+				BotChatID:  uo.ID,
+				IsChannel:  false,
+				Name:       name,
+				Username:   uo.Username,
+				AccessHash: uo.AccessHash,
+			}
+		}
+	}
+	for _, ch := range res.Chats {
+		switch c := ch.(type) {
+		case *tg.Channel:
+			if c != nil {
+				infoMap[c.ID] = &vcParticipantInfo{
+					ID:         c.ID,
+					BotChatID:  -1000000000000 - c.ID,
+					IsChannel:  true,
+					Name:       strings.TrimSpace(c.Title),
+					Username:   c.Username,
+					AccessHash: c.AccessHash,
+				}
+			}
+		case *tg.ChatObj:
+			if c != nil {
+				infoMap[c.ID] = &vcParticipantInfo{
+					ID:        c.ID,
+					BotChatID: -c.ID,
+					IsChannel: true,
+					Name:      strings.TrimSpace(c.Title),
+				}
+			}
+		}
+	}
+
+	return res.Participants, infoMap, nil
 }
 
 func getParticipantUserID(peer tg.Peer) int64 {
@@ -291,35 +354,58 @@ func sendPhotoWithFallback(c *td.Client, chatID int64, photo td.InputFile, capti
 	return sent
 }
 
-func resolveUserDP(c *td.Client, userID int64, user *td.User) td.InputFile {
-	// Primary: user profile photo list (regular downloadable photo sizes)
-	if photos, err := c.GetUserProfilePhotos(1, 0, userID); err == nil && photos != nil && len(photos.Photos) > 0 {
-		sizes := photos.Photos[0].Sizes
-		if len(sizes) > 0 && sizes[len(sizes)-1].Photo != nil {
-			f := sizes[len(sizes)-1].Photo
-			if f.Remote != nil && f.Remote.Id != "" {
-				return td.InputFileRemote{Id: f.Remote.Id}
-			}
-			if f.Id != 0 {
-				if dl, dlErr := c.DownloadFile(f.Id, 0, 0, 1, &td.DownloadFileOpts{Synchronous: true}); dlErr == nil && dl != nil && dl.Local != nil && dl.Local.Path != "" {
-					return td.InputFileLocal{Path: dl.Local.Path}
-				}
-				return td.InputFileId{Id: f.Id}
-			}
-		}
+func downloadTDFilePath(c *td.Client, file *td.File) string {
+	if file == nil || file.Id == 0 {
+		return ""
 	}
-
-	// Secondary: User.ProfilePhoto.Big downloaded locally if available
-	if user != nil && user.ProfilePhoto != nil && user.ProfilePhoto.Big != nil && user.ProfilePhoto.Big.Id != 0 {
-		if dl, dlErr := c.DownloadFile(user.ProfilePhoto.Big.Id, 0, 0, 1, &td.DownloadFileOpts{Synchronous: true}); dlErr == nil && dl != nil && dl.Local != nil && dl.Local.Path != "" {
-			return td.InputFileLocal{Path: dl.Local.Path}
-		}
+	if file.Local != nil && file.Local.IsDownloadingCompleted && file.Local.Path != "" {
+		return file.Local.Path
 	}
-
-	return nil
+	dl, err := c.DownloadFile(file.Id, 0, 0, 1, &td.DownloadFileOpts{Synchronous: true})
+	if err == nil && dl != nil && dl.Local != nil && dl.Local.Path != "" {
+		return dl.Local.Path
+	}
+	return ""
 }
 
-func sendVCLog(chatID, userID int64, ass *core.Assistant, joined bool, _ int) {
+func resolveParticipantDPPath(c *td.Client, userID int64, info *vcParticipantInfo, user *td.User) string {
+	// Channel/group joined the VC
+	if info != nil && info.IsChannel && info.BotChatID != 0 {
+		if ch, err := c.GetChat(info.BotChatID); err == nil && ch != nil && ch.Photo != nil {
+			if p := downloadTDFilePath(c, ch.Photo.Big); p != "" {
+				return p
+			}
+			if p := downloadTDFilePath(c, ch.Photo.Small); p != "" {
+				return p
+			}
+		}
+		return ""
+	}
+
+	// Primary for users: GetUserProfilePhotos downloaded locally for reliable rendering
+	if photos, err := c.GetUserProfilePhotos(1, 0, userID); err == nil && photos != nil && len(photos.Photos) > 0 {
+		sizes := photos.Photos[0].Sizes
+		if len(sizes) > 0 {
+			if p := downloadTDFilePath(c, sizes[len(sizes)-1].Photo); p != "" {
+				return p
+			}
+		}
+	}
+
+	// Secondary for users: User.ProfilePhoto
+	if user != nil && user.ProfilePhoto != nil {
+		if p := downloadTDFilePath(c, user.ProfilePhoto.Big); p != "" {
+			return p
+		}
+		if p := downloadTDFilePath(c, user.ProfilePhoto.Small); p != "" {
+			return p
+		}
+	}
+
+	return ""
+}
+
+func sendVCLog(chatID, userID int64, info *vcParticipantInfo, ass *core.Assistant, joined bool, _ int) {
 	if core.Bot == nil {
 		return
 	}
@@ -327,44 +413,84 @@ func sendVCLog(chatID, userID int64, ass *core.Assistant, joined bool, _ int) {
 		return
 	}
 
-	name := "Unknown"
+	rawName := ""
 	username := ""
+	isChannel := false
 	var tdUser *td.User
 
-	if u, err := core.Bot.GetUser(userID); err == nil && u != nil {
-		tdUser = u
-		full := strings.TrimSpace(u.FirstName + " " + u.LastName)
-		if full != "" {
-			name = utils.EscapeHTML(utils.ShortTitle(full, 24))
+	if info != nil {
+		rawName = info.Name
+		username = info.Username
+		isChannel = info.IsChannel
+	}
+
+	if !isChannel {
+		if u, err := core.Bot.GetUser(userID); err == nil && u != nil {
+			tdUser = u
+			if rawName == "" {
+				rawName = strings.TrimSpace(u.FirstName + " " + u.LastName)
+			}
+			if username == "" && u.Usernames != nil && len(u.Usernames.ActiveUsernames) > 0 {
+				username = u.Usernames.ActiveUsernames[0]
+			}
 		}
-		if u.Usernames != nil && len(u.Usernames.ActiveUsernames) > 0 {
-			username = "@" + u.Usernames.ActiveUsernames[0]
-		}
-	} else if ass != nil && ass.Client != nil {
-		users, err := ass.Client.UsersGetUsers([]tg.InputUser{&tg.InputUserObj{UserID: userID}})
-		if err == nil && len(users) > 0 {
-			if uo, ok := users[0].(*tg.UserObj); ok {
-				full := strings.TrimSpace(uo.FirstName + " " + uo.LastName)
-				if full != "" {
-					name = utils.EscapeHTML(utils.ShortTitle(full, 24))
-				}
-				if uo.Username != "" {
-					username = "@" + uo.Username
+		if rawName == "" && ass != nil && ass.Client != nil {
+			var accessHash int64
+			if info != nil {
+				accessHash = info.AccessHash
+			}
+			users, err := ass.Client.UsersGetUsers([]tg.InputUser{
+				&tg.InputUserObj{UserID: userID, AccessHash: accessHash},
+			})
+			if err == nil && len(users) > 0 {
+				if uo, ok := users[0].(*tg.UserObj); ok && uo != nil {
+					rawName = strings.TrimSpace(uo.FirstName + " " + uo.LastName)
+					if username == "" {
+						username = uo.Username
+					}
 				}
 			}
 		}
+	} else if rawName == "" && info != nil && info.BotChatID != 0 {
+		if ch, err := core.Bot.GetChat(info.BotChatID); err == nil && ch != nil {
+			rawName = strings.TrimSpace(ch.Title)
+		}
 	}
 
-	userLine := fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, userID, name)
-	if username != "" {
-		userLine += " (" + utils.EscapeHTML(username) + ")"
+	if rawName == "" {
+		rawName = fmt.Sprintf("User %d", userID)
+	}
+	username = strings.TrimPrefix(strings.TrimSpace(username), "@")
+
+	safeName := utils.EscapeHTML(utils.ShortTitle(rawName, 24))
+	var userLine string
+	if isChannel {
+		if username != "" {
+			userLine = fmt.Sprintf(`<a href="https://t.me/%s">%s</a> (@%s)`, utils.EscapeHTML(username), safeName, utils.EscapeHTML(username))
+		} else {
+			userLine = fmt.Sprintf("<b>%s</b>", safeName)
+		}
+	} else {
+		userLine = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, userID, safeName)
+		if username != "" {
+			userLine += " (@" + utils.EscapeHTML(username) + ")"
+		}
 	}
 
 	var sent *td.Message
 	if joined {
 		text := fmt.Sprintf("🎙 %s\n<b>ᴊσɪηєᴅ ᴠσɪᴄє ᴄʜᴧᴛ</b>", userLine)
-		dp := resolveUserDP(core.Bot, userID, tdUser)
-		sent = sendPhotoWithFallback(core.Bot, chatID, dp, text)
+		dpPath := resolveParticipantDPPath(core.Bot, userID, info, tdUser)
+
+		var photo td.InputFile
+		if cardPath, err := buildVCJoinCard(dpPath, rawName, username, userID); err == nil && cardPath != "" {
+			p := cardPath
+			time.AfterFunc(10*time.Second, func() { _ = os.Remove(p) })
+			photo = td.InputFileLocal{Path: cardPath}
+		} else if dpPath != "" {
+			photo = td.InputFileLocal{Path: dpPath}
+		}
+		sent = sendPhotoWithFallback(core.Bot, chatID, photo, text)
 	} else {
 		text := fmt.Sprintf("🔇 %s\n<b>ʟєғᴛ ᴠσɪᴄє ᴄʜᴧᴛ</b>", userLine)
 		var err error

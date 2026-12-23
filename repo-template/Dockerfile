@@ -32,7 +32,8 @@ RUN apt-get update && \
         unzip \
         ca-certificates \
         libssl3 \
-        zlib1g && \
+        zlib1g \
+        fonts-dejavu-core && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /etc/ssl/certs /etc/ssl/certs
