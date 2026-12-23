@@ -100,13 +100,35 @@ func main() {
 }
 
 func startHTTPServer() {
-	go func() {
-		addr := "0.0.0.0:" + config.Port
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("Prime X Music is running\n"))
+	})
+	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","service":"Prime X Music"}`))
+	}
+	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/ping", healthHandler)
 
+	port := config.Port
+	if port == "" {
+		port = "8000"
+	}
+
+	go func() {
+		addr := "0.0.0.0:" + port
 		logger.Infof("HTTP server listening on %s", addr)
 
-		if err := http.ListenAndServe(addr, nil); err != nil {
-			// logger.Fatalf("HTTP server failed: %v", err)
+		if err := http.ListenAndServe(addr, mux); err != nil {
+			logger.Errorf("HTTP server failed: %v", err)
 		}
 	}()
 }
