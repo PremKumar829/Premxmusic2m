@@ -36,12 +36,12 @@ var (
 	StringSessions = getEnvStrings("STRING_SESSIONS")
 
 	// Optional
-	DBName        = getEnv("DB_NAME", "MeowMusic")
+	DBName        = getEnv("DB_NAME", "PrimeXMusic")
 	SessionType   = getEnv("SESSION_TYPE", "pyrogram")
 	LoggerID      = getEnvInt64("LOGGER_ID", 0)
 	OwnerID       = getEnvInt64("OWNER_ID", 0)
-	OwnerUsername = getEnv("OWNER_USERNAME", "")
-	DevURL        = getEnv("DEV_URL", getEnv("DEVELOPER_URL", ""))
+	OwnerUsername = getEnv("OWNER_USERNAME", "PREMGUPTA2M")
+	DevURL        = getEnv("DEV_URL", getEnv("DEVELOPER_URL", "https://t.me/PREMGUPTA2M"))
 	DisableColour = getEnvBool("DISABLE_COLOUR", false)
 	EnableSpoiler = getEnvBool("ENABLE_SPOILER", getEnvBool("SPOILER", false))
 	RiteshAPIURL  = getEnv("RITESH_API_URL", "https://api.riteshyt.in")
@@ -52,8 +52,8 @@ var (
 	LeaveOnDemoted = getEnvBool("LEAVE_ON_DEMOTED", false)
 	QueueLimit     = getEnvInt("QUEUE_LIMIT", 24)
 
-	SupportChat    = getEnv("SUPPORT_CHAT", "https://t.me/MeowClone")
-	SupportChannel = getEnv("SUPPORT_CHANNEL", "https://t.me/Meowcloner")
+	SupportChat    = getEnv("SUPPORT_CHAT", "https://t.me/PrimeXChat07")
+	SupportChannel = getEnv("SUPPORT_CHANNEL", "https://t.me/PrimeXmusicupdates")
 	CookiesLink    = getEnv("COOKIES_LINK", "")
 	SetCmds        = getEnvBool("SET_CMDS", false)
 	MaxAuthUsers   = getEnvInt("MAX_AUTH_USERS", 25)
@@ -62,12 +62,12 @@ var (
 
 	PingImage = getEnv(
 		"PING_IMG_URL",
-		"https://telegra.ph/file/91533956c91d0fd7c9f20.jpg",
+		"https://raw.githubusercontent.com/PremKumar829/Premxmusic2m/main/src/assets/images/prime_x_music_start_1798006875732.jpg",
 	)
 
 	RepoImage = getEnv(
 		"REPO_IMG_URL",
-		"https://yukiapi.site/file/6RldzdNt",
+		"https://raw.githubusercontent.com/PremKumar829/Premxmusic2m/main/src/assets/images/prime_x_music_start_1798006875732.jpg",
 	)
 
 	Port = getEnv("PORT", "8000")
@@ -127,7 +127,7 @@ func validateConfig() error {
 
 func StartImage() string {
 	if len(StartImages) == 0 {
-		return ""
+		return "https://raw.githubusercontent.com/PremKumar829/Premxmusic2m/main/src/assets/images/prime_x_music_start_1798006875732.jpg"
 	}
 
 	return StartImages[rand.IntN(len(StartImages))]

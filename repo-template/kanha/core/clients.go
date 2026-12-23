@@ -234,7 +234,7 @@ func initAssistants() error {
 		if m != nil {
 			_, _ = m.Delete()
 		}
-		assistant.Client.JoinChannel("MeowMusic")
+		assistant.Client.JoinChannel("PrimeXmusicupdates")
 
 		if assistant.Self.Username != "" {
 			logger.Infof(

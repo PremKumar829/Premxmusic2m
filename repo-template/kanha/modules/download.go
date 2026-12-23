@@ -278,10 +278,10 @@ func repoHandler(c *td.Client, m *td.Message) error {
 	}
 
 	if devURL == "" {
-		devURL = "https://t.me/Team-Kanha"
+		devURL = "https://t.me/PREMGUPTA2M"
 	}
 
-	botName := "Kanha Music"
+	botName := "Prime X Music"
 	if c.Me != nil && c.Me.FirstName != "" {
 		botName = c.Me.FirstName
 	}

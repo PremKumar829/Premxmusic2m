@@ -257,14 +257,14 @@ func GetStartMarkup(chatID int64) td.ReplyMarkup {
 			},
 			{
 				DataBtn(F(chatID, "LANG_BTN"), "lang:select"),
-				UrlBtn(F(chatID, "SOURCE_BTN"), "https://github.com/Kanha-Team/KanhaMusic"),
+				UrlBtn(F(chatID, "SOURCE_BTN"), "https://github.com/PremKumar829/Premxmusic2m"),
 			},
 		},
 	}
 }
 
 func GetRepoMarkup(chatID int64, devURL string) td.ReplyMarkup {
-	repoURL := "https://github.com/Kanha-Team/KanhaMusic"
+	repoURL := "https://github.com/PremKumar829/Premxmusic2m"
 	if devURL == "" {
 		if config.DevURL != "" {
 			devURL = config.DevURL
