@@ -20,6 +20,7 @@ package config
 import (
 	"errors"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"KanhaMusic/kanha/logger"
@@ -96,6 +97,10 @@ func Load() error {
 			StartImages = []string{img}
 		}
 	}
+
+	RiteshAPIKey = strings.Trim(strings.TrimSpace(RiteshAPIKey), `"'`)
+	RiteshAPIURL = strings.TrimRight(strings.Trim(strings.TrimSpace(RiteshAPIURL), `"'`), "/")
+	CookiesLink = strings.Trim(strings.TrimSpace(CookiesLink), `"'`)
 
 	if err := validateConfig(); err != nil {
 		return err

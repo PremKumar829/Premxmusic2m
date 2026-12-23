@@ -32,6 +32,7 @@ import (
 	"resty.dev/v3"
 
 	"KanhaMusic/config"
+	"KanhaMusic/config/cookies"
 	state "KanhaMusic/kanha/core/models"
 	"KanhaMusic/kanha/utils"
 )
@@ -46,8 +47,9 @@ var (
 	global = &reg{
 		byName: make(map[state.PlatformName]state.Platform),
 	}
-	rc         = resty.New().SetTimeout(20 * time.Second)
-	downloadRC = resty.New().SetTimeout(0)
+	rc              = resty.New().SetTimeout(20 * time.Second)
+	downloadRC      = resty.New().SetTimeout(0)
+	trackQueryCache = utils.NewCache[string, string](30 * time.Minute)
 )
 
 func Register(p state.Platform) {
@@ -115,6 +117,83 @@ func GetTracks(c *td.Client, m *td.Message, video bool) ([]*state.Track, error) 
 	return nil, errors.New("no tracks found")
 }
 
+func hasYouTubeFastAuth() bool {
+	return cookies.HasCookies() || strings.TrimSpace(config.RiteshAPIKey) != ""
+}
+
+func tryAudioFallbacks(
+	ctx context.Context,
+	track *state.Track,
+	msg *td.Message,
+	errs *[]string,
+) (string, bool) {
+	if ctx.Err() != nil || strings.TrimSpace(track.Title) == "" {
+		return "", false
+	}
+
+	origQuery, _ := trackQueryCache.Get(track.ID)
+	cleanTitle := cleanTitleForFallback(track.Title)
+	fallbackQueries := make([]string, 0, 2)
+	if q := strings.TrimSpace(origQuery); q != "" {
+		fallbackQueries = append(fallbackQueries, q)
+	}
+	if cleanTitle != "" && !strings.EqualFold(cleanTitle, strings.TrimSpace(origQuery)) {
+		fallbackQueries = append(fallbackQueries, cleanTitle)
+	}
+	if len(fallbackQueries) == 0 {
+		fallbackQueries = append(fallbackQueries, strings.TrimSpace(track.Title))
+	}
+
+	checkText := origQuery
+	if strings.TrimSpace(checkText) == "" {
+		checkText = track.Title
+	}
+
+	if !shouldSkipJioSaavn(checkText) {
+		if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
+			saavn := saavnRaw.(*JioSaavnPlatform)
+			for _, fq := range fallbackQueries {
+				if ctx.Err() != nil {
+					return "", false
+				}
+				if sTracks, sErr := saavn.Search(fq, 1); sErr == nil && len(sTracks) > 0 {
+					logger.Infof("[Download] JioSaavn matched (%q) -> %q", fq, sTracks[0].Title)
+					if sPath, dlErr := saavn.Download(ctx, sTracks[0], msg); dlErr == nil {
+						return sPath, true
+					} else {
+						*errs = append(*errs, "JioSaavn: "+dlErr.Error())
+					}
+					break
+				}
+			}
+		}
+	}
+
+	if ctx.Err() == nil {
+		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
+			ytdlp := ytdlpRaw.(*YtdlpPlatform)
+			for _, fq := range fallbackQueries {
+				if ctx.Err() != nil {
+					return "", false
+				}
+				if scTrack, scErr := ytdlp.SearchSoundCloud(fq); scErr == nil && scTrack != nil {
+					logger.Infof("[Download] SoundCloud matched (%q) -> %q", fq, scTrack.Title)
+					if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
+						return scPath, true
+					} else {
+						*errs = append(*errs, "SoundCloud: "+dlErr.Error())
+					}
+					break
+				} else if scErr != nil {
+					*errs = append(*errs, "SoundCloudSearch: "+scErr.Error())
+				}
+			}
+		}
+	}
+
+	return "", false
+}
+
 // Download fetches the given track and returns its local file path.
 // It tries every registered platform that can download the track's source,
 // in priority order, and returns the first successful file path.
@@ -123,11 +202,38 @@ func Download(
 	track *state.Track,
 	msg *td.Message,
 ) (string, error) {
+	logger.Infof("[Download] Starting %q (id=%s, source=%s, video=%v)", track.Title, track.ID, track.Source, track.Video)
 	var errs []string
+
+	triedFallbacks := false
+
+	// Fast no-cookie mode: for YouTube audio tracks (e.g. autoplay recommendations),
+	// try instant JioSaavn 320k / SoundCloud BEFORE hitting blocked YouTube yt-dlp.
+	if track.Source == PlatformYouTube && !track.Video && !hasYouTubeFastAuth() {
+		triedFallbacks = true
+		if p, ok := tryAudioFallbacks(ctx, track, msg, &errs); ok {
+			return p, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
 
 	for _, p := range ordered() {
 		if !p.CanDownload(track.Source) {
 			continue
+		}
+
+		// If RiteshApi already failed and we have no YouTube cookies, try instant
+		// JioSaavn 320k / SoundCloud BEFORE wasting time on cookie-less yt-dlp.
+		if !triedFallbacks && p.Name() == PlatformYtDlp && track.Source == PlatformYouTube && !track.Video && !cookies.HasCookies() {
+			triedFallbacks = true
+			if fp, ok := tryAudioFallbacks(ctx, track, msg, &errs); ok {
+				return fp, nil
+			}
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 		}
 
 		logger.Debug("Download attempt: " + string(p.Name()))
@@ -148,41 +254,10 @@ func Download(
 		errs = append(errs, string(p.Name())+": "+err.Error())
 	}
 
-	// Audio fallback chain when all YouTube downloaders fail (e.g. IP bot-check / API timeout)
-	if track.Source == PlatformYouTube && !track.Video && ctx.Err() == nil && strings.TrimSpace(track.Title) != "" {
-		cleanTitle := cleanTitleForFallback(track.Title)
-		if cleanTitle == "" {
-			cleanTitle = strings.TrimSpace(track.Title)
-		}
-
-		if !shouldSkipJioSaavn(track.Title) {
-			if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
-				saavn := saavnRaw.(*JioSaavnPlatform)
-				if sTracks, sErr := saavn.Search(cleanTitle, 1); sErr == nil && len(sTracks) > 0 {
-					logger.Infof("[Download] YouTube failed, falling back to JioSaavn -> %q", sTracks[0].Title)
-					if sPath, dlErr := saavn.Download(ctx, sTracks[0], msg); dlErr == nil {
-						return sPath, nil
-					} else {
-						errs = append(errs, "JioSaavn: "+dlErr.Error())
-					}
-				}
-			}
-		}
-
-		if ctx.Err() == nil {
-			if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
-				ytdlp := ytdlpRaw.(*YtdlpPlatform)
-				if scTrack, scErr := ytdlp.SearchSoundCloud(cleanTitle); scErr == nil && scTrack != nil {
-					logger.Infof("[Download] YouTube failed, falling back to SoundCloud -> %q", scTrack.Title)
-					if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
-						return scPath, nil
-					} else {
-						errs = append(errs, "SoundCloud: "+dlErr.Error())
-					}
-				} else if scErr != nil {
-					errs = append(errs, "SoundCloudSearch: "+scErr.Error())
-				}
-			}
+	// Audio fallback chain when all YouTube downloaders fail (only if we didn't already run it)
+	if !triedFallbacks && track.Source == PlatformYouTube && !track.Video && hasYouTubeFastAuth() && ctx.Err() == nil {
+		if p, ok := tryAudioFallbacks(ctx, track, msg, &errs); ok {
+			return p, nil
 		}
 	}
 
@@ -237,28 +312,48 @@ func searchQuery(q string, video bool) ([]*state.Track, error) {
 		}
 	}
 
-	// YouTube FIRST for exact song matches, remixes, lofi, Bhojpuri, official videos & best quality
+	// Fast zero-cookie mode: when neither COOKIES_LINK nor RITESH_API_KEY is set,
+	// audio queries play instantly via JioSaavn 320k (0.5s) or SoundCloud (2s) without YouTube bot-blocks.
+	if !video && !hasYouTubeFastAuth() {
+		if !shouldSkipJioSaavn(q) {
+			if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
+				saavn := saavnRaw.(*JioSaavnPlatform)
+				if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
+					logger.Infof("[search] Fast JioSaavn matched %q -> %q", q, tracks[0].Title)
+					return []*state.Track{tracks[0]}, nil
+				}
+			}
+		}
+		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
+			ytdlp := ytdlpRaw.(*YtdlpPlatform)
+			if scTrack, err := ytdlp.SearchSoundCloud(q); err == nil && scTrack != nil {
+				logger.Infof("[search] Fast SoundCloud matched %q -> %q", q, scTrack.Title)
+				return []*state.Track{scTrack}, nil
+			}
+		}
+	}
+
+	// YouTube search (primary when COOKIES_LINK / RITESH_API_KEY is configured, and always for /vplay video)
 	yt, ok := GetPlatform(PlatformYouTube)
 	if ok {
 		if tracks, err := yt.Get(q, video); err == nil && len(tracks) > 0 {
+			trackQueryCache.Set(tracks[0].ID, strings.TrimSpace(q))
 			logger.Infof("[search] YouTube matched %q -> %q", q, tracks[0].Title)
 			return []*state.Track{tracks[0]}, nil
 		}
 	}
 
-	// Secondary search fallback if YouTube search fails
-	if !video && !shouldSkipJioSaavn(q) {
-		if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
-			saavn := saavnRaw.(*JioSaavnPlatform)
-			if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
-				logger.Infof("[search] JioSaavn fallback matched %q -> %q", q, tracks[0].Title)
-				return []*state.Track{tracks[0]}, nil
+	// Secondary search fallback when YouTube search fails in auth mode
+	if !video && hasYouTubeFastAuth() {
+		if !shouldSkipJioSaavn(q) {
+			if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
+				saavn := saavnRaw.(*JioSaavnPlatform)
+				if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
+					logger.Infof("[search] JioSaavn fallback matched %q -> %q", q, tracks[0].Title)
+					return []*state.Track{tracks[0]}, nil
+				}
 			}
 		}
-	}
-
-	// Free no-cookie fallback for audio: SoundCloud via yt-dlp
-	if !video {
 		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
 			ytdlp := ytdlpRaw.(*YtdlpPlatform)
 			if scTrack, err := ytdlp.SearchSoundCloud(q); err == nil && scTrack != nil {

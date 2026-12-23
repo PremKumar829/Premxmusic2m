@@ -36,6 +36,7 @@ import (
 	"os"
 
 	"KanhaMusic/config"
+	"KanhaMusic/config/cookies"
 	"KanhaMusic/kanha/core"
 	"KanhaMusic/kanha/database"
 	"KanhaMusic/kanha/locales"
@@ -54,6 +55,13 @@ func main() {
 
 	if err := config.Load(); err != nil {
 		logger.Fatalf("failed to load config: %v", err)
+	}
+
+	cookies.Init()
+	if config.RiteshAPIKey != "" {
+		logger.Infof("[config] RITESH_API_KEY is set (url=%s)", config.RiteshAPIURL)
+	} else {
+		logger.Warn("[config] RITESH_API_KEY is NOT set (using yt-dlp + fallbacks only)")
 	}
 
 	if err := checkDependencies(); err != nil {

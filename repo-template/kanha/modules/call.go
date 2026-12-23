@@ -150,7 +150,7 @@ func streamEndHandler(
 		filePath = r.FilePath()
 	} else {
 		const maxRetries = 5
-		const downloadTimeout = 90 * time.Second
+		const downloadTimeout = 110 * time.Second
 		for attempt := 0; attempt < maxRetries; attempt++ {
 			dlCtx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
 			filePath, dlErr = platforms.Download(dlCtx, t, statusMsg)

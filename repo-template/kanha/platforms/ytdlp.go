@@ -204,9 +204,9 @@ func (y *YtdlpPlatform) Download(
 		return args
 	}
 
-	attemptTimeout := 15 * time.Second
+	attemptTimeout := 22 * time.Second
 	if track.Video {
-		attemptTimeout = 40 * time.Second
+		attemptTimeout = 45 * time.Second
 	}
 
 	runOnce := func(args []string) (string, error) {
@@ -242,14 +242,25 @@ func (y *YtdlpPlatform) Download(
 		extra      []string
 		useCookies bool
 	}
-	attempts := []attempt{
-		{label: "default", useCookies: cookieFile != ""},
-	}
+	var attempts []attempt
 	if isYT {
-		attempts = append(attempts,
-			attempt{label: "mweb,tv", extra: []string{"--extractor-args", "youtube:player_client=mweb,tv"}, useCookies: false},
-			attempt{label: "tv,web_safari", extra: []string{"--extractor-args", "youtube:player_client=tv,web_safari"}, useCookies: false},
-		)
+		if cookieFile != "" {
+			attempts = []attempt{
+				{label: "default+cookies", useCookies: true},
+				{label: "tv,mweb", extra: []string{"--extractor-args", "youtube:player_client=tv,mweb"}, useCookies: false},
+				{label: "web_safari", extra: []string{"--extractor-args", "youtube:player_client=web_safari"}, useCookies: false},
+			}
+		} else {
+			attempts = []attempt{
+				{label: "tv,mweb", extra: []string{"--extractor-args", "youtube:player_client=tv,mweb"}, useCookies: false},
+				{label: "web_safari", extra: []string{"--extractor-args", "youtube:player_client=web_safari"}, useCookies: false},
+				{label: "default", useCookies: false},
+			}
+		}
+	} else {
+		attempts = []attempt{
+			{label: "default", useCookies: false},
+		}
 	}
 
 	var (
@@ -356,7 +367,7 @@ func (y *YtdlpPlatform) SearchSoundCloud(query string) (*state.Track, error) {
 	if q == "" {
 		return nil, errors.New("empty soundcloud query")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer

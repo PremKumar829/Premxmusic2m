@@ -514,7 +514,7 @@ func playTracksAndRespond(
 			return err
 		}
 
-		sendPlayLogs(c, m, track, (isActive && !force) || i > 0)
+		go sendPlayLogs(c, m, track, (isActive && !force) || i > 0)
 	}
 
 	return finalizePlayReply(

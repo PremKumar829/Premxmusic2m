@@ -42,8 +42,8 @@ import (
 )
 
 const (
-	audioDownloadTimeout  = 25 * time.Second
-	audioAttemptTimeout   = 12 * time.Second
+	audioDownloadTimeout  = 20 * time.Second
+	audioAttemptTimeout   = 10 * time.Second
 	videoDownloadTimeout  = 60 * time.Second
 	videoAttemptTimeout   = 30 * time.Second
 	minValidDownloadBytes = 10_000
@@ -251,7 +251,7 @@ func (r *RiteshApiPlatform) Download(
 
 	apiURL := getRiteshBaseURL()
 	apiKey := strings.TrimSpace(config.RiteshAPIKey)
-	dtype, quality, ext, timeout, attemptTimeout := "audio", "192k", ".mp3", audioDownloadTimeout, audioAttemptTimeout
+	dtype, quality, ext, timeout, attemptTimeout := "audio", "128k", ".mp3", audioDownloadTimeout, audioAttemptTimeout
 	if track.Video {
 		dtype, quality, ext, timeout, attemptTimeout = "video", "480p", ".mp4", videoDownloadTimeout, videoAttemptTimeout
 	}
@@ -345,17 +345,19 @@ func (r *RiteshApiPlatform) Download(
 		return path, nil
 	}
 
-	// Build ordered download candidates fastest-first so songs start quickly
-	candidates := []string{
-		fmt.Sprintf("%s/download?query=%s&dl_type=%s&quality=%s&api_key=%s",
-			apiURL, url.QueryEscape(track.ID), dtype, quality, url.QueryEscape(apiKey)),
-	}
+	// Build ordered download candidates fastest-first:
+	// /api/musicbot/play is Ritesh's dedicated fast Telegram music-bot endpoint.
+	var candidates []string
 	if !track.Video {
 		candidates = append(candidates,
 			fmt.Sprintf("%s/api/musicbot/play/%s?api_key=%s",
 				apiURL, url.PathEscape(track.ID), url.QueryEscape(apiKey)),
 		)
 	}
+	candidates = append(candidates,
+		fmt.Sprintf("%s/download?query=%s&dl_type=%s&quality=%s&api_key=%s",
+			apiURL, url.QueryEscape(track.ID), dtype, quality, url.QueryEscape(apiKey)),
+	)
 
 	var lastErr error
 	for i, candidateURL := range candidates {
@@ -450,8 +452,12 @@ func RiteshSearch(query string, limit int) ([]*state.Track, error) {
 		} `json:"result"`
 	}
 
+	sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
 	rResp, err := rc.R().
-		SetHeader("User-Agent", "KanhaMusic/1.0").
+		SetContext(sctx).
+		SetHeader("User-Agent", "PrimeXMusic/1.0").
 		SetResult(&resp).
 		Get(reqURL)
 	if err != nil {

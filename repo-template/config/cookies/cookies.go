@@ -41,19 +41,31 @@ var (
 	client      = resty.New().SetTimeout(30 * time.Second)
 )
 
-func init() {
-	logger.Debug("🔹 Initializing cookies...")
+// Init downloads configured cookie files and refreshes the in-memory cookie cache.
+// Call this from main() after logger.SetOutput is configured so status/errors show in logs.
+func Init() {
+	link := strings.TrimSpace(config.CookiesLink)
+	if link == "" {
+		logger.Warn("[cookies] COOKIES_LINK is NOT set (YouTube may ask to sign in on server IPs)")
+		_ = loadCookieCache()
+		return
+	}
 
-	urls := strings.FieldsSeq(config.CookiesLink)
+	logger.Infof("[cookies] Downloading cookies from COOKIES_LINK...")
+	loaded := 0
+	urls := strings.FieldsSeq(link)
 	for url := range urls {
 		if err := downloadCookieFile(url); err != nil {
-			logger.Warnf(
-				"Failed to download cookie file from %s: %v",
-				url,
-				err,
-			)
+			logger.Warnf("[cookies] Failed to download cookie file: %v", err)
+		} else {
+			loaded++
 		}
 	}
+
+	cacheOnce = sync.Once{}
+	cachedFiles = nil
+	_ = loadCookieCache()
+	logger.Infof("[cookies] Ready: %d cookie file(s) available (downloaded=%d)", len(cachedFiles), loaded)
 }
 
 func downloadCookieFile(rawURL string) error {
@@ -160,4 +172,13 @@ func GetRandomCookieFile() (string, error) {
 	}
 
 	return cachedFiles[rand.Intn(len(cachedFiles))], nil
+}
+
+// HasCookies reports whether at least one valid cookie file is loaded.
+func HasCookies() bool {
+	var err error
+	cacheOnce.Do(func() {
+		err = loadCookieCache()
+	})
+	return err == nil && len(cachedFiles) > 0
 }

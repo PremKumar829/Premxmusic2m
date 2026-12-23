@@ -278,7 +278,7 @@ func handleAutoplaySkip(c *td.Client, m *td.Message, cplay bool) error {
 	var path string
 	var dlErr error
 	const maxRetries = 5
-	const downloadTimeout = 90 * time.Second
+	const downloadTimeout = 110 * time.Second
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		dlCtx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
 		path, dlErr = platforms.Download(dlCtx, next, statusMsg)
