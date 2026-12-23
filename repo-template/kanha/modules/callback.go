@@ -505,7 +505,7 @@ func updatePlaybackMessage(c *td.Client, u *td.UpdateNewCallbackQuery, r *core.R
 	}
 
 	switch {
-	case isPhotoMessage(msg):
+	case isMediaMessage(msg):
 		_, err = u.EditMessageCaption(c, msgText, &td.EditCaptionOpts{
 			ParseMode:   "HTML",
 			ReplyMarkup: markup,

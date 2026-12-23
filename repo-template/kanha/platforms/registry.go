@@ -144,6 +144,23 @@ func Download(
 		errs = append(errs, string(p.Name())+": "+err.Error())
 	}
 
+	// Audio fallback: if YouTube downloaders failed (e.g. missing cookies / API limit), try SoundCloud via yt-dlp
+	if track.Source == PlatformYouTube && !track.Video && ctx.Err() == nil && strings.TrimSpace(track.Title) != "" {
+		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
+			ytdlp := ytdlpRaw.(*YtdlpPlatform)
+			if scTrack, scErr := ytdlp.SearchSoundCloud(track.Title); scErr == nil && scTrack != nil {
+				logger.Infof("[Download] YouTube failed, falling back to SoundCloud -> %q", scTrack.Title)
+				if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
+					return scPath, nil
+				} else {
+					errs = append(errs, "SoundCloud: "+dlErr.Error())
+				}
+			} else if scErr != nil {
+				errs = append(errs, "SoundCloudSearch: "+scErr.Error())
+			}
+		}
+	}
+
 	if len(errs) > 0 {
 		return "", combineErrs("download failed", errs)
 	}
@@ -195,8 +212,9 @@ func searchQuery(q string, video bool) ([]*state.Track, error) {
 		}
 	}
 
-	// Fast no-key JioSaavn first for audio queries; video always uses YouTube/yt-dlp
-	if !video {
+	// Fast no-key JioSaavn first for standard official audio queries;
+	// skip JioSaavn for remixes/lofi/slowed/etc. so YouTube/SoundCloud return the exact version.
+	if !video && !shouldSkipJioSaavn(q) {
 		if saavnRaw, ok := GetPlatform(PlatformJioSaavn); ok {
 			saavn := saavnRaw.(*JioSaavnPlatform)
 			if tracks, err := saavn.Search(q, 1); err == nil && len(tracks) > 0 {
@@ -209,18 +227,28 @@ func searchQuery(q string, video bool) ([]*state.Track, error) {
 	}
 
 	yt, ok := GetPlatform(PlatformYouTube)
+	if ok {
+		if tracks, err := yt.Get(q, video); err == nil && len(tracks) > 0 {
+			logger.Infof("[search] YouTube matched %q -> %q", q, tracks[0].Title)
+			return []*state.Track{tracks[0]}, nil
+		}
+	}
+
+	// Free no-cookie fallback for audio: SoundCloud via yt-dlp
+	if !video {
+		if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok {
+			ytdlp := ytdlpRaw.(*YtdlpPlatform)
+			if scTrack, err := ytdlp.SearchSoundCloud(q); err == nil && scTrack != nil {
+				logger.Infof("[search] SoundCloud matched %q -> %q", q, scTrack.Title)
+				return []*state.Track{scTrack}, nil
+			}
+		}
+	}
+
 	if !ok {
 		return nil, errors.New("youtube platform not registered")
 	}
-
-	tracks, err := yt.Get(q, video)
-	if err != nil {
-		return nil, err
-	}
-	if len(tracks) == 0 {
-		return nil, nil
-	}
-	return []*state.Track{tracks[0]}, nil
+	return nil, errors.New("no tracks found")
 }
 
 func fromReply(c *td.Client, m *td.Message) ([]*state.Track, error) {

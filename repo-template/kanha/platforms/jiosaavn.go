@@ -56,6 +56,71 @@ func init() {
 	})
 }
 
+var jioSaavnSkipKeywords = []string{
+	"slowed", "reverb", "lofi", "lo-fi", "remix", "mashup",
+	"8d", "nightcore", "sped up", "speed up", "bass boosted",
+	"dj", "status", "ringtone", "bgm", "cover", "karaoke",
+	"instrumental", "unplugged", "edit", "phonk", "amv",
+	"jukebox", "nonstop", "non-stop", "shorts", "podcast",
+	"interview", "reaction", "vlog", "full movie", "full video",
+	"bhojpuri", "qawwali", "bhajan", "katha", "live performance",
+}
+
+// shouldSkipJioSaavn reports whether a query asks for a YouTube-style edit/version
+// that is usually missing or mismatched on JioSaavn.
+func shouldSkipJioSaavn(query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	var b strings.Builder
+	b.Grow(len(q) + 2)
+	b.WriteByte(' ')
+	for _, r := range q {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	b.WriteByte(' ')
+	padded := b.String()
+	for _, kw := range jioSaavnSkipKeywords {
+		if strings.Contains(padded, " "+kw+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// isGoodJioSaavnMatch checks that most meaningful query words appear in the
+// JioSaavn track's title/subtitle so unrelated popular songs are rejected.
+func isGoodJioSaavnMatch(query, title, subtitle string) bool {
+	stop := map[string]bool{
+		"song": true, "music": true, "official": true, "audio": true,
+		"video": true, "hd": true, "new": true, "latest": true,
+		"full": true, "the": true, "by": true, "from": true,
+	}
+	hay := strings.ToLower(title + " " + subtitle)
+	words := strings.Fields(strings.ToLower(query))
+	total := 0
+	matched := 0
+	for _, w := range words {
+		w = strings.Trim(w, ".,!?-_()[]\"'")
+		if len(w) < 2 || stop[w] {
+			continue
+		}
+		total++
+		if strings.Contains(hay, w) {
+			matched++
+		}
+	}
+	if total == 0 {
+		return true
+	}
+	return float64(matched)/float64(total) >= 0.6
+}
+
 func (j *JioSaavnPlatform) Name() state.PlatformName { return PlatformJioSaavn }
 func (j *JioSaavnPlatform) Priority() int            { return 95 }
 
@@ -181,6 +246,10 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 
 		title := strings.TrimSpace(html.UnescapeString(item.Title))
 		if title == "" {
+			continue
+		}
+		subtitle := strings.TrimSpace(html.UnescapeString(item.Subtitle))
+		if !isGoodJioSaavnMatch(q, title, subtitle) {
 			continue
 		}
 

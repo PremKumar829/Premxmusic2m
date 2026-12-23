@@ -175,6 +175,15 @@ func isPhotoMessage(m *td.Message) bool {
 	return ok
 }
 
+func isAnimationMessage(m *td.Message) bool {
+	_, ok := m.Content.(*td.MessageAnimation)
+	return ok
+}
+
+func isMediaMessage(m *td.Message) bool {
+	return isPhotoMessage(m) || isAnimationMessage(m)
+}
+
 // isChannelPost reports whether m came from a broadcast channel.
 func isChannel(c *td.Client, m *td.Message) bool {
 	chat, err := m.GetChat(c)

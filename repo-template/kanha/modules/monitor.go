@@ -68,7 +68,7 @@ func MonitorRooms() {
 				markup := core.GetPlayMarkup(r.ChatID, r, false)
 
 				switch statusMsg.Content.(type) {
-				case *td.MessagePhoto:
+				case *td.MessagePhoto, *td.MessageAnimation:
 					_, _ = statusMsg.EditCaption(core.Bot, text, &td.EditCaptionOpts{
 						ParseMode:   td.ParseModeHTML,
 						ReplyMarkup: markup,

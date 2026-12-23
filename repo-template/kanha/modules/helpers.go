@@ -105,6 +105,65 @@ func showTrackMessage(
 	}
 
 	if !queued && t.Artwork != "" && shouldShowThumb(chatID) {
+		if mp4Path, thumbPath, cleanup, err := buildAnimatedNowPlayingCard(t.Artwork); err == nil && mp4Path != "" {
+			defer cleanup()
+			var thumb *td.InputThumbnail
+			if thumbPath != "" {
+				thumb = &td.InputThumbnail{
+					Thumbnail: td.InputFileLocal{Path: thumbPath},
+					Width:     npThumbWidth,
+					Height:    npThumbHeight,
+				}
+			}
+			animContent := &td.InputMessageAnimation{
+				Animation: &td.InputAnimation{
+					Animation: td.InputFileLocal{Path: mp4Path},
+					Thumbnail: thumb,
+					Duration:  npLoopSeconds,
+					Width:     npCardWidth,
+					Height:    npCardHeight,
+				},
+				HasSpoiler: config.EnableSpoiler,
+			}
+			if statusMsg != nil {
+				if caption, cerr := c.GetFormattedText(msgText, nil, "HTML"); cerr == nil {
+					animContent.Caption = caption
+					m, eerr := c.EditMessageMedia(
+						chatID,
+						animContent,
+						statusMsg.Id,
+						&td.EditMessageMediaOpts{ReplyMarkup: markup},
+					)
+					if eerr == nil {
+						return m
+					}
+					logger.Debugf("EditMessageMedia (animated track card) failed: %v", eerr)
+				}
+				_ = statusMsg.Delete(c, true)
+			}
+			animMsg, aerr := c.SendAnimation(
+				chatID,
+				td.InputFileLocal{Path: mp4Path},
+				&td.SendAnimationOpts{
+					Caption:     msgText,
+					ParseMode:   "HTML",
+					Duration:    npLoopSeconds,
+					Width:       npCardWidth,
+					Height:      npCardHeight,
+					Thumbnail:   thumb,
+					ReplyMarkup: markup,
+					HasSpoiler:  config.EnableSpoiler,
+				},
+			)
+			if aerr == nil {
+				return animMsg
+			}
+			logger.Errorf("SendAnimation (track card) failed, falling back to photo: %v", aerr)
+			statusMsg = nil
+		} else if err != nil {
+			logger.Debugf("[np_card] falling back to static artwork: %v", err)
+		}
+
 		content := &td.InputMessagePhoto{
 			Photo: &td.InputPhoto{
 				Photo: td.InputFileRemote{Id: utils.CleanURL(t.Artwork)},

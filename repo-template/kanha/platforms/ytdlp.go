@@ -319,3 +319,48 @@ func (y *YtdlpPlatform) isYouTubeURL(urlStr string) bool {
 	}
 	return false
 }
+
+// SearchSoundCloud searches SoundCloud via yt-dlp without requiring API keys or cookies.
+func (y *YtdlpPlatform) SearchSoundCloud(query string) (*state.Track, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, errors.New("empty soundcloud query")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "yt-dlp",
+		"-j", "--no-playlist", "--no-warnings", "--no-check-certificate",
+		"--socket-timeout", "10",
+		"scsearch1:"+q,
+	)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("soundcloud search failed: %w | %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	line := strings.TrimSpace(stdout.String())
+	if line == "" {
+		return nil, errors.New("soundcloud: no results")
+	}
+	if nl := strings.IndexByte(line, '\n'); nl > 0 {
+		line = line[:nl]
+	}
+
+	var info ytdlpInfo
+	if err := json.Unmarshal([]byte(line), &info); err != nil {
+		return nil, fmt.Errorf("soundcloud json parse failed: %w", err)
+	}
+	if info.IsLive || info.ID == "" {
+		return nil, errors.New("soundcloud: no playable track")
+	}
+	trackURL := firstNonEmpty(info.URL, info.OriginalURL)
+	if _, err := sanitizeMediaURL(trackURL); err != nil {
+		return nil, fmt.Errorf("soundcloud: invalid track url: %w", err)
+	}
+	track := y.toTrack(&info, false)
+	track.URL = trackURL
+	return track, nil
+}
