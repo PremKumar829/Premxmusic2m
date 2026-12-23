@@ -266,11 +266,23 @@ func handleVoiceChatAction(c *td.Client, m *td.Message) error {
 
 	s.SetVoiceChat(isActive)
 
-	msgKey := utils.IfElse(isActive, "voicechat_started", "voicechat_ended")
-	if _, rerr := c.SendTextMessage(chatID, F(chatID, msgKey, locales.Arg{"duration": utils.FormatDuration(int(duration))}), nil); rerr != nil {
-		logger.Error(rerr)
+	var text string
+	if isActive {
+		text = "🎙 <b>ᴠσɪᴄє ᴄʜᴧᴛ sᴛᴧʀᴛєᴅ</b>"
+		vcLogger.resetActiveUsers(chatID)
+		vcLogger.start(chatID)
+	} else {
+		text = "🔇 <b>ᴠσɪᴄє ᴄʜᴧᴛ єηᴅєᴅ</b>"
+		if duration > 0 {
+			text += fmt.Sprintf("\n⏱ <code>%s</code>", utils.FormatDuration(int(duration)))
+		}
+		vcLogger.stop(chatID)
 	}
-	logger.Debugf("Voice chat %s in %d", msgKey, chatID)
+
+	if sent := sendPhotoWithFallback(c, chatID, nil, text); sent != nil {
+		scheduleAutoDelete(chatID, sent.Id, 5*time.Second)
+	}
+	logger.Debugf("Voice chat active=%v in %d", isActive, chatID)
 
 	if !isActive {
 		room, ok := core.RoomFor(chatID)

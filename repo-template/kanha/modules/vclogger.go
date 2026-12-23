@@ -27,6 +27,7 @@ import (
 	td "github.com/Kanha/Meow"
 	tg "github.com/amarnathcjd/gogram/telegram"
 
+	"KanhaMusic/config"
 	"KanhaMusic/kanha/core"
 	"KanhaMusic/kanha/database"
 	"KanhaMusic/kanha/locales"
@@ -95,6 +96,12 @@ func (s *vcLoggerState) stop(chatID int64) bool {
 	}
 	s.mu.Unlock()
 	return running
+}
+
+func (s *vcLoggerState) resetActiveUsers(chatID int64) {
+	s.mu.Lock()
+	s.activeUsers[chatID] = make(map[int64]bool)
+	s.mu.Unlock()
 }
 
 func (s *vcLoggerState) isRunning(chatID int64) bool {
@@ -249,14 +256,86 @@ func getParticipantUserID(peer tg.Peer) int64 {
 	return 0
 }
 
-func sendVCLog(chatID, userID int64, ass *core.Assistant, joined bool, total int) {
+func scheduleAutoDelete(chatID, messageID int64, delay time.Duration) {
+	if messageID == 0 || core.Bot == nil {
+		return
+	}
+	time.AfterFunc(delay, func() {
+		_ = core.Bot.DeleteMessages(chatID, []int64{messageID}, &td.DeleteMessagesOpts{Revoke: true})
+	})
+}
+
+func sendPhotoWithFallback(c *td.Client, chatID int64, photo td.InputFile, caption string) *td.Message {
+	if photo != nil {
+		if sent, err := c.SendPhoto(chatID, photo, &td.SendPhotoOpts{
+			Caption:   caption,
+			ParseMode: td.ParseModeHTML,
+		}); err == nil && sent != nil {
+			return sent
+		}
+	}
+	if fallback := config.StartImage(); fallback != "" {
+		if sent, err := c.SendPhoto(chatID, td.InputFileRemote{Id: fallback}, &td.SendPhotoOpts{
+			Caption:   caption,
+			ParseMode: td.ParseModeHTML,
+		}); err == nil && sent != nil {
+			return sent
+		}
+	}
+	sent, err := c.SendTextMessage(chatID, caption, &td.SendTextMessageOpts{
+		ParseMode: td.ParseModeHTML,
+	})
+	if err != nil {
+		return nil
+	}
+	return sent
+}
+
+func resolveUserDP(c *td.Client, userID int64, user *td.User) td.InputFile {
+	// Primary: user profile photo list (regular downloadable photo sizes)
+	if photos, err := c.GetUserProfilePhotos(1, 0, userID); err == nil && photos != nil && len(photos.Photos) > 0 {
+		sizes := photos.Photos[0].Sizes
+		if len(sizes) > 0 && sizes[len(sizes)-1].Photo != nil {
+			f := sizes[len(sizes)-1].Photo
+			if f.Remote != nil && f.Remote.Id != "" {
+				return td.InputFileRemote{Id: f.Remote.Id}
+			}
+			if f.Id != 0 {
+				if dl, dlErr := c.DownloadFile(f.Id, 0, 0, 1, &td.DownloadFileOpts{Synchronous: true}); dlErr == nil && dl != nil && dl.Local != nil && dl.Local.Path != "" {
+					return td.InputFileLocal{Path: dl.Local.Path}
+				}
+				return td.InputFileId{Id: f.Id}
+			}
+		}
+	}
+
+	// Secondary: User.ProfilePhoto.Big downloaded locally if available
+	if user != nil && user.ProfilePhoto != nil && user.ProfilePhoto.Big != nil && user.ProfilePhoto.Big.Id != 0 {
+		if dl, dlErr := c.DownloadFile(user.ProfilePhoto.Big.Id, 0, 0, 1, &td.DownloadFileOpts{Synchronous: true}); dlErr == nil && dl != nil && dl.Local != nil && dl.Local.Path != "" {
+			return td.InputFileLocal{Path: dl.Local.Path}
+		}
+	}
+
+	return nil
+}
+
+func sendVCLog(chatID, userID int64, ass *core.Assistant, joined bool, _ int) {
+	if core.Bot == nil {
+		return
+	}
+	if core.Bot.Me != nil && userID == core.Bot.Me.Id {
+		return
+	}
+
 	name := "Unknown"
-	username := "ɪɢησʀєᴅ"
+	username := ""
+	var tdUser *td.User
 
 	if u, err := core.Bot.GetUser(userID); err == nil && u != nil {
-		name = utils.EscapeHTML(u.FirstName)
-		if u.LastName != "" {
-			name += " " + utils.EscapeHTML(u.LastName)
+		tdUser = u
+		full := strings.TrimSpace(u.FirstName + " " + u.LastName)
+		if full != "" {
+			name = utils.EscapeHTML(utils.ShortTitle(full, 24))
 		}
 		if u.Usernames != nil && len(u.Usernames.ActiveUsernames) > 0 {
 			username = "@" + u.Usernames.ActiveUsernames[0]
@@ -265,9 +344,9 @@ func sendVCLog(chatID, userID int64, ass *core.Assistant, joined bool, total int
 		users, err := ass.Client.UsersGetUsers([]tg.InputUser{&tg.InputUserObj{UserID: userID}})
 		if err == nil && len(users) > 0 {
 			if uo, ok := users[0].(*tg.UserObj); ok {
-				name = utils.EscapeHTML(uo.FirstName)
-				if uo.LastName != "" {
-					name += " " + utils.EscapeHTML(uo.LastName)
+				full := strings.TrimSpace(uo.FirstName + " " + uo.LastName)
+				if full != "" {
+					name = utils.EscapeHTML(utils.ShortTitle(full, 24))
 				}
 				if uo.Username != "" {
 					username = "@" + uo.Username
@@ -276,29 +355,29 @@ func sendVCLog(chatID, userID int64, ass *core.Assistant, joined bool, total int
 		}
 	}
 
-	var text string
-	if joined {
-		key := fmt.Sprintf("%d:%d", chatID, userID)
-		vcLogger.mu.Lock()
-		vcLogger.userJoinCount[key]++
-		count := vcLogger.userJoinCount[key]
-		vcLogger.mu.Unlock()
-
-		text = F(chatID, "vclog_join", locales.Arg{"user_id": userID, "name": name, "username": username, "total": total})
-		if count > 1 {
-			text += F(chatID, "vclog_join_count", locales.Arg{"count": count})
-		}
-	} else {
-		text = F(chatID, "vclog_leave", locales.Arg{"user_id": userID, "name": name, "username": username, "total": total})
+	userLine := fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, userID, name)
+	if username != "" {
+		userLine += " (" + utils.EscapeHTML(username) + ")"
 	}
 
-	sent, err := core.Bot.SendTextMessage(chatID, text, &td.SendTextMessageOpts{
-		ParseMode: "HTML",
-	})
-	if err == nil && sent != nil {
-		time.AfterFunc(5*time.Second, func() {
-			_ = core.Bot.DeleteMessages(chatID, []int64{sent.Id}, &td.DeleteMessagesOpts{Revoke: true})
+	var sent *td.Message
+	if joined {
+		text := fmt.Sprintf("🎙 %s\n<b>ᴊσɪηєᴅ ᴠσɪᴄє ᴄʜᴧᴛ</b>", userLine)
+		dp := resolveUserDP(core.Bot, userID, tdUser)
+		sent = sendPhotoWithFallback(core.Bot, chatID, dp, text)
+	} else {
+		text := fmt.Sprintf("🔇 %s\n<b>ʟєғᴛ ᴠσɪᴄє ᴄʜᴧᴛ</b>", userLine)
+		var err error
+		sent, err = core.Bot.SendTextMessage(chatID, text, &td.SendTextMessageOpts{
+			ParseMode: td.ParseModeHTML,
 		})
+		if err != nil {
+			sent = nil
+		}
+	}
+
+	if sent != nil {
+		scheduleAutoDelete(chatID, sent.Id, 5*time.Second)
 	}
 }
 
