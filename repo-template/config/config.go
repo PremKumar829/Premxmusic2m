@@ -100,6 +100,11 @@ func Load() error {
 
 	RiteshAPIKey = strings.Trim(strings.TrimSpace(RiteshAPIKey), `"'`)
 	RiteshAPIURL = strings.TrimRight(strings.Trim(strings.TrimSpace(RiteshAPIURL), `"'`), "/")
+	if lower := strings.ToLower(RiteshAPIURL); lower == "" ||
+		strings.Contains(lower, "yt.riteshyt.in") ||
+		strings.Contains(lower, "www.riteshyt.in") {
+		RiteshAPIURL = "https://api.riteshyt.in"
+	}
 	CookiesLink = strings.Trim(strings.TrimSpace(CookiesLink), `"'`)
 
 	if err := validateConfig(); err != nil {

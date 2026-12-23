@@ -388,7 +388,7 @@ func ensureVoiceChatReady(
 		return err
 	}
 
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
 	return nil
 }
 
