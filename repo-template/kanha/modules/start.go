@@ -67,34 +67,67 @@ func startCaption(c *td.Client, chatID int64, sender *td.User, fallbackID int64)
 	})
 }
 
-var startAnimatedEmojis = []string{
-	"❤️", "🎀", "💫", "🎉", "💖", "✨", "🎶", "🔥", "💝", "🌟",
+// Official free Telegram message_effect_id values (burst inside the welcome message in PM)
+var startEffectIDs = []int64{
+	5159385139981059251, // ❤️ Heart
+	5046509860389126442, // 🎉 Party / Confetti
+	5104841245755180586, // 🔥 Fire
+	5107584321108051014, // 👍 Thumbs Up
 }
 
-func sendStartAnimatedEmoji(c *td.Client, chatID int64) {
-	emoji := startAnimatedEmojis[rand.Intn(len(startAnimatedEmojis))]
-	if _, err := c.SendTextMessage(chatID, emoji, nil); err == nil {
-		time.Sleep(600 * time.Millisecond)
-	}
+// Standard Telegram reaction emojis allowed for bots
+var startReactionEmojis = []string{
+	"❤️", "🎉", "🔥", "🥰", "🤩", "😍", "💯", "👍", "👏",
+}
+
+func randomStartEffectID() int64 {
+	return startEffectIDs[rand.Intn(len(startEffectIDs))]
+}
+
+func reactToStartMessage(c *td.Client, chatID, messageID int64) {
+	emoji := startReactionEmojis[rand.Intn(len(startReactionEmojis))]
+	_ = c.AddMessageReaction(chatID, messageID, &td.ReactionTypeEmoji{
+		Emoji: emoji,
+	}, &td.AddMessageReactionOpts{
+		IsBig: true,
+	})
 }
 
 func handlePmStart(c *td.Client, m *td.Message, sender *td.User) error {
-	sendStartAnimatedEmoji(c, m.ChatID())
+	reactToStartMessage(c, m.ChatID(), m.Id)
 
 	caption := startCaption(c, m.ChatID(), sender, m.SenderID())
+	markup := core.GetStartMarkup(m.ChatID())
+	effectID := randomStartEffectID()
 
 	if image := config.StartImage(); image != "" {
 		if _, err := c.SendPhoto(m.ChatID(), td.InputFileRemote{Id: image}, &td.SendPhotoOpts{
 			Caption:     caption,
-			ReplyMarkup: core.GetStartMarkup(m.ChatID()),
+			ReplyMarkup: markup,
+			HasSpoiler:  config.EnableSpoiler,
+			EffectId:    effectID,
+		}); err == nil {
+			return nil
+		}
+		// Fallback without EffectId if Telegram rejects the effect
+		if _, err := c.SendPhoto(m.ChatID(), td.InputFileRemote{Id: image}, &td.SendPhotoOpts{
+			Caption:     caption,
+			ReplyMarkup: markup,
 			HasSpoiler:  config.EnableSpoiler,
 		}); err == nil {
 			return nil
 		}
 	}
 
+	if _, err := c.SendTextMessage(m.ChatID(), caption, &td.SendTextMessageOpts{
+		ReplyMarkup: markup,
+		EffectId:    effectID,
+	}); err == nil {
+		return nil
+	}
+
 	_, err := c.SendTextMessage(m.ChatID(), caption, &td.SendTextMessageOpts{
-		ReplyMarkup: core.GetStartMarkup(m.ChatID()),
+		ReplyMarkup: markup,
 	})
 	return err
 }
