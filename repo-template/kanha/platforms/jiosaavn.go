@@ -242,11 +242,8 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 			continue
 		}
 
-		// Prefer 320kbps HD AAC when available, otherwise 160kbps AAC
+		// Prefer 160kbps AAC for sub-second downloads + crisp Telegram VC quality
 		mediaURL := strings.Replace(baseMediaURL, "_96.mp4", "_160.mp4", 1)
-		if strings.Contains(strings.ToLower(string(item.MoreInfo.Has320)), "true") {
-			mediaURL = strings.Replace(baseMediaURL, "_96.mp4", "_320.mp4", 1)
-		}
 
 		title := strings.TrimSpace(html.UnescapeString(item.Title))
 		if title == "" {
@@ -321,17 +318,12 @@ func (j *JioSaavnPlatform) Download(
 	}
 
 	candidates := []string{mediaURL}
-	if strings.Contains(mediaURL, "_320.mp4") {
-		candidates = append(candidates,
-			strings.Replace(mediaURL, "_320.mp4", "_160.mp4", 1),
-			strings.Replace(mediaURL, "_320.mp4", "_96.mp4", 1),
-		)
-	} else if strings.Contains(mediaURL, "_160.mp4") {
+	if strings.Contains(mediaURL, "_160.mp4") {
 		candidates = append(candidates, strings.Replace(mediaURL, "_160.mp4", "_96.mp4", 1))
 	}
 
 	path := getPath(track, ".m4a")
-	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	dctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 
 	var lastErr error

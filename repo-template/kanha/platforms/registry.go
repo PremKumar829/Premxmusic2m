@@ -195,8 +195,8 @@ func tryAudioFallbacks(
 }
 
 // Download fetches the given track and returns its local file path.
-// It tries every registered platform that can download the track's source,
-// in priority order, and returns the first successful file path.
+// For YouTube audio tracks, it races fast JioSaavn (0.5–1.5s) in parallel with
+// RiteshApi so the first valid audio file wins immediately without waiting for slow timeouts.
 func Download(
 	ctx context.Context,
 	track *state.Track,
@@ -205,10 +205,128 @@ func Download(
 	logger.Infof("[Download] Starting %q (id=%s, source=%s, video=%v)", track.Title, track.ID, track.Source, track.Video)
 	var errs []string
 
+	// Fast parallel race for YouTube audio tracks: JioSaavn vs RiteshApi (when API key is set)
+	if track.Source == PlatformYouTube && !track.Video {
+		riteshPlat, hasRitesh := GetPlatform(PlatformRiteshApi)
+		useRitesh := hasRitesh && riteshPlat.CanDownload(track.Source)
+
+		origQuery, _ := trackQueryCache.Get(track.ID)
+		cleanTitle := cleanTitleForFallback(track.Title)
+		checkText := origQuery
+		if strings.TrimSpace(checkText) == "" {
+			checkText = track.Title
+		}
+		saavnPlat, hasSaavn := GetPlatform(PlatformJioSaavn)
+		useSaavn := hasSaavn && !shouldSkipJioSaavn(checkText)
+
+		if useSaavn && useRitesh {
+			type raceResult struct {
+				source string
+				path   string
+				err    error
+			}
+			raceCtx, raceCancel := context.WithCancel(ctx)
+			defer raceCancel()
+			ch := make(chan raceResult, 2)
+
+			fallbackQueries := make([]string, 0, 2)
+			if q := strings.TrimSpace(origQuery); q != "" {
+				fallbackQueries = append(fallbackQueries, q)
+			}
+			if cleanTitle != "" && !strings.EqualFold(cleanTitle, strings.TrimSpace(origQuery)) {
+				fallbackQueries = append(fallbackQueries, cleanTitle)
+			}
+			if len(fallbackQueries) == 0 {
+				fallbackQueries = append(fallbackQueries, strings.TrimSpace(track.Title))
+			}
+
+			go func() {
+				saavn := saavnPlat.(*JioSaavnPlatform)
+				var lastErr error
+				for _, fq := range fallbackQueries {
+					if raceCtx.Err() != nil {
+						ch <- raceResult{source: "JioSaavn", err: raceCtx.Err()}
+						return
+					}
+					sTracks, sErr := saavn.Search(fq, 1)
+					if sErr != nil || len(sTracks) == 0 {
+						lastErr = sErr
+						continue
+					}
+					logger.Infof("[Race] JioSaavn matched (%q) -> %q", fq, sTracks[0].Title)
+					p, dlErr := saavn.Download(raceCtx, sTracks[0], msg)
+					if dlErr == nil {
+						ch <- raceResult{source: "JioSaavn", path: p}
+						return
+					}
+					lastErr = dlErr
+					break
+				}
+				if lastErr == nil {
+					lastErr = errors.New("no match")
+				}
+				ch <- raceResult{source: "JioSaavn", err: lastErr}
+			}()
+
+			go func() {
+				p, dlErr := riteshPlat.Download(raceCtx, track, msg)
+				ch <- raceResult{source: "RiteshApi", path: p, err: dlErr}
+			}()
+
+			for i := 0; i < 2; i++ {
+				res := <-ch
+				if res.err == nil && res.path != "" {
+					raceCancel()
+					logger.Infof("[Race] Winner=%s -> %s", res.source, res.path)
+					return res.path, nil
+				}
+				if ctx.Err() != nil {
+					return "", ctx.Err()
+				}
+				if res.err != nil && !errors.Is(res.err, context.Canceled) {
+					errs = append(errs, res.source+": "+res.err.Error())
+				}
+			}
+			raceCancel()
+
+			// Both JioSaavn & RiteshApi missed/failed -> try SoundCloud (fast, no cookies) then yt-dlp
+			if ytdlpRaw, ok := GetPlatform(PlatformYtDlp); ok && ctx.Err() == nil {
+				ytdlp := ytdlpRaw.(*YtdlpPlatform)
+				for _, fq := range fallbackQueries {
+					if ctx.Err() != nil {
+						return "", ctx.Err()
+					}
+					if scTrack, scErr := ytdlp.SearchSoundCloud(fq); scErr == nil && scTrack != nil {
+						logger.Infof("[Download] SoundCloud matched (%q) -> %q", fq, scTrack.Title)
+						if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
+							return scPath, nil
+						} else {
+							errs = append(errs, "SoundCloud: "+dlErr.Error())
+						}
+						break
+					} else if scErr != nil {
+						errs = append(errs, "SoundCloudSearch: "+scErr.Error())
+					}
+				}
+				if ctx.Err() == nil {
+					if ytPath, ytErr := ytdlp.Download(ctx, track, msg); ytErr == nil {
+						return ytPath, nil
+					} else {
+						errs = append(errs, "YtDlp: "+ytErr.Error())
+					}
+				}
+			}
+			if len(errs) > 0 {
+				return "", combineErrs("download failed", errs)
+			}
+			return "", errors.New("download failed")
+		}
+	}
+
 	triedFallbacks := false
 
-	// Fast no-cookie mode: for YouTube audio tracks (e.g. autoplay recommendations),
-	// try instant JioSaavn 320k / SoundCloud BEFORE hitting blocked YouTube yt-dlp.
+	// Fast no-cookie mode: for YouTube audio tracks when no Ritesh key/cookies are set,
+	// try instant JioSaavn 160k / SoundCloud BEFORE hitting blocked YouTube yt-dlp.
 	if track.Source == PlatformYouTube && !track.Video && !hasYouTubeFastAuth() {
 		triedFallbacks = true
 		if p, ok := tryAudioFallbacks(ctx, track, msg, &errs); ok {
@@ -225,7 +343,7 @@ func Download(
 		}
 
 		// If RiteshApi already failed and we have no YouTube cookies, try instant
-		// JioSaavn 320k / SoundCloud BEFORE wasting time on cookie-less yt-dlp.
+		// JioSaavn / SoundCloud BEFORE wasting time on cookie-less yt-dlp.
 		if !triedFallbacks && p.Name() == PlatformYtDlp && track.Source == PlatformYouTube && !track.Video && !cookies.HasCookies() {
 			triedFallbacks = true
 			if fp, ok := tryAudioFallbacks(ctx, track, msg, &errs); ok {

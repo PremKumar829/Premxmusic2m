@@ -42,7 +42,7 @@ import (
 )
 
 const (
-	audioDownloadTimeout  = 20 * time.Second
+	audioDownloadTimeout  = 15 * time.Second
 	audioAttemptTimeout   = 10 * time.Second
 	videoDownloadTimeout  = 60 * time.Second
 	videoAttemptTimeout   = 30 * time.Second
@@ -374,6 +374,9 @@ func (r *RiteshApiPlatform) Download(
 			}
 			lastErr = err
 			logger.Warnf("[RiteshApi] Attempt %d failed for %s: %v", i+1, track.ID, err)
+			if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "deadline exceeded") {
+				break
+			}
 			continue
 		}
 
