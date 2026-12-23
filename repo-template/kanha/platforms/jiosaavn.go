@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -41,6 +43,8 @@ const (
 	jioSaavnDESKey      = "38346591"
 	jioSaavnSearchLimit = 5
 )
+
+var jioSaavnHTTP = &http.Client{Timeout: 10 * time.Second}
 
 type JioSaavnPlatform struct {
 	mediaCache *utils.Cache[string, string]
@@ -115,23 +119,47 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 			MoreInfo struct {
 				Duration          json.RawMessage `json:"duration"`
 				EncryptedMediaURL string          `json:"encrypted_media_url"`
-				Has320            string          `json:"320kbps"`
 			} `json:"more_info"`
 		} `json:"results"`
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	rResp, err := rc.R().
-		SetContext(ctx).
-		SetHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36").
-		SetResult(&resp).
-		Get(reqURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
+		return nil, fmt.Errorf("jiosaavn request build failed: %w", err)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Referer", "https://www.jiosaavn.com/")
+
+	httpResp, err := jioSaavnHTTP.Do(req)
+	if err != nil {
+		logger.Warnf("[JioSaavn] search request failed for %q: %v", q, err)
 		return nil, fmt.Errorf("jiosaavn search failed: %w", err)
 	}
-	if rResp.IsStatusFailure() || len(resp.Results) == 0 {
+	defer httpResp.Body.Close()
+
+	if httpResp.StatusCode >= 400 {
+		logger.Warnf("[JioSaavn] search HTTP %d for %q", httpResp.StatusCode, q)
+		return nil, fmt.Errorf("jiosaavn search HTTP %d", httpResp.StatusCode)
+	}
+
+	rawBody, err := io.ReadAll(httpResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("jiosaavn read body failed: %w", err)
+	}
+	bodyStr := strings.TrimSpace(string(rawBody))
+	if idx := strings.IndexByte(bodyStr, '{'); idx > 0 {
+		bodyStr = bodyStr[idx:]
+	}
+	if err := json.Unmarshal([]byte(bodyStr), &resp); err != nil {
+		logger.Warnf("[JioSaavn] JSON decode failed for %q: %v", q, err)
+		return nil, fmt.Errorf("jiosaavn json decode failed: %w", err)
+	}
+	if len(resp.Results) == 0 {
+		logger.Warnf("[JioSaavn] no results for %q", q)
 		return nil, errors.New("jiosaavn: no results")
 	}
 

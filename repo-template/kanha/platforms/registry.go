@@ -103,6 +103,9 @@ func GetTracks(c *td.Client, m *td.Message, video bool) ([]*state.Track, error) 
 		if err == nil && len(tracks) > 0 {
 			return tracks, nil
 		}
+		if err != nil {
+			logger.Warnf("[search] query %q (video=%v) failed: %v", q, video, err)
+		}
 	}
 
 	if m.ReplyToMessageID() > 0 {
