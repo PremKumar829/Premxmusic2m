@@ -20,6 +20,7 @@ package cookies
 import (
 	"fmt"
 	"math/rand"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -55,23 +56,49 @@ func init() {
 	}
 }
 
-func downloadCookieFile(url string) error {
-	id := filepath.Base(url)
-	rawURL := "https://batbin.me/raw/" + id
-	filePath := filepath.Join(cookieDir, id+".txt")
+func downloadCookieFile(rawURL string) error {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil
+	}
+	if err := os.MkdirAll(cookieDir, 0o755); err != nil {
+		return err
+	}
+
+	lower := strings.ToLower(rawURL)
+	id := filepath.Base(strings.TrimRight(rawURL, "/"))
+	fetchURL := rawURL
+	if strings.Contains(lower, "batbin.me/") && !strings.Contains(lower, "/raw/") {
+		fetchURL = "https://batbin.me/raw/" + id
+	} else if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		fetchURL = "https://batbin.me/raw/" + id
+	}
+
+	safeName := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			return r
+		}
+		return '_'
+	}, id)
+	if safeName == "" {
+		safeName = "cookies"
+	}
+	filePath := filepath.Join(cookieDir, safeName+".txt")
 
 	resp, err := client.R().
 		SetResponseSaveFileName(filePath).
-		Get(rawURL)
+		Get(fetchURL)
 	if err != nil {
+		os.Remove(filePath)
 		return err
 	}
 
 	if resp.IsStatusFailure() {
+		os.Remove(filePath)
 		return fmt.Errorf(
 			"unexpected status %d from %s",
 			resp.StatusCode(),
-			rawURL,
+			fetchURL,
 		)
 	}
 

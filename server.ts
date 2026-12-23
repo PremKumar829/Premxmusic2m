@@ -435,6 +435,8 @@ Deploy your own **${opts.botName}** instance in under 60 seconds on any cloud pr
   | \`/settings\` | Opens the interactive visual settings control panel |
   | \`/reload\` | Refreshes admin cache and reconnects the assistant |
   | \`/cplay <channel>\` | Streams audio directly linked to a Telegram channel |
+  | \`/tagall <msg>\` | Mentions group members in flood-safe batches (aliases: \`/all\`, \`/mention\`, \`/utag\`) |
+  | \`/cancel\` | Stops an active \`/tagall\` session (aliases: \`/stoptag\`, \`/tagstop\`) |
 </details>
 
 <details>

@@ -18,6 +18,7 @@
 package modules
 
 import (
+	"math/rand"
 	"strings"
 	"time"
 
@@ -66,7 +67,20 @@ func startCaption(c *td.Client, chatID int64, sender *td.User, fallbackID int64)
 	})
 }
 
+var startAnimatedEmojis = []string{
+	"❤️", "🎀", "💫", "🎉", "💖", "✨", "🎶", "🔥", "💝", "🌟",
+}
+
+func sendStartAnimatedEmoji(c *td.Client, chatID int64) {
+	emoji := startAnimatedEmojis[rand.Intn(len(startAnimatedEmojis))]
+	if _, err := c.SendTextMessage(chatID, emoji, nil); err == nil {
+		time.Sleep(600 * time.Millisecond)
+	}
+}
+
 func handlePmStart(c *td.Client, m *td.Message, sender *td.User) error {
+	sendStartAnimatedEmoji(c, m.ChatID())
+
 	caption := startCaption(c, m.ChatID(), sender, m.SenderID())
 
 	if image := config.StartImage(); image != "" {

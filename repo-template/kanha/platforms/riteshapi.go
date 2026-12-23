@@ -210,6 +210,21 @@ func (r *RiteshApiPlatform) CanDownload(source state.PlatformName) bool {
 	return source == PlatformYouTube || source == PlatformSpotify || source == PlatformRiteshApi
 }
 
+// isErrorPayloadFile reports whether a small downloaded file looks like a JSON/HTML error response.
+func isErrorPayloadFile(filePath string) bool {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	buf := make([]byte, 128)
+	n, _ := f.Read(buf)
+	head := strings.TrimSpace(strings.ToLower(string(buf[:n])))
+	return strings.HasPrefix(head, "{") ||
+		strings.HasPrefix(head, "<!doctype html") ||
+		strings.HasPrefix(head, "<html")
+}
+
 // Download downloads audio/video using Ritesh Music API stream endpoints.
 func (r *RiteshApiPlatform) Download(
 	ctx context.Context,
@@ -217,15 +232,23 @@ func (r *RiteshApiPlatform) Download(
 	_ *td.Message,
 ) (string, error) {
 	if p := findFile(track); p != "" {
-		logger.Debug("RiteshApi: cache hit " + p)
-		return p, nil
+		if !isErrorPayloadFile(p) {
+			logger.Debug("RiteshApi: cache hit " + p)
+			return p, nil
+		}
+		os.Remove(p)
 	}
 
 	if track.ID == "" {
 		return "", errors.New("riteshapi: missing video id")
 	}
 
+	if err := os.MkdirAll("downloads", 0o755); err != nil {
+		return "", fmt.Errorf("riteshapi: failed to create downloads dir: %w", err)
+	}
+
 	apiURL := getRiteshBaseURL()
+	apiKey := strings.TrimSpace(config.RiteshAPIKey)
 	dtype, quality, ext, timeout := "audio", "320k", ".mp3", audioDownloadTimeout
 	if track.Video {
 		dtype, quality, ext, timeout = "video", "720p", ".mp4", videoDownloadTimeout
@@ -236,10 +259,42 @@ func (r *RiteshApiPlatform) Download(
 
 	path := getPath(track, ext)
 
+	isBadResponse := func(resp *restyResponseCheck, filePath string) bool {
+		if resp == nil || resp.status >= 400 {
+			return true
+		}
+		ct := strings.ToLower(resp.contentType)
+		if strings.Contains(ct, "application/json") || strings.Contains(ct, "text/html") {
+			return true
+		}
+		info, err := os.Stat(filePath)
+		if err != nil || info.Size() < minValidDownloadBytes {
+			return true
+		}
+		return isErrorPayloadFile(filePath)
+	}
+
+	downloadToFile := func(targetURL string) (*restyResponseCheck, error) {
+		os.Remove(path)
+		rResp, err := downloadRC.R().
+			SetContext(dctx).
+			SetHeader("User-Agent", "PrimeXMusic/1.0").
+			SetResponseSaveFileName(path).
+			Get(targetURL)
+		if err != nil {
+			os.Remove(path)
+			return nil, sanitizeAPIError(err, apiKey)
+		}
+		return &restyResponseCheck{
+			status:      rResp.StatusCode(),
+			contentType: rResp.Header().Get("Content-Type"),
+		}, nil
+	}
+
 	// Multi-platform URL handling (Instagram, TikTok, SoundCloud, Facebook, etc.)
 	if track.Source == PlatformRiteshApi && isSupportedPlatformURL(track.URL) {
 		extractURL := fmt.Sprintf("%s/api/platform/extract?url=%s&api_key=%s",
-			apiURL, url.QueryEscape(track.URL), url.QueryEscape(config.RiteshAPIKey))
+			apiURL, url.QueryEscape(track.URL), url.QueryEscape(apiKey))
 
 		var extResp struct {
 			Success     bool   `json:"success"`
@@ -249,11 +304,11 @@ func (r *RiteshApiPlatform) Download(
 
 		rResp, err := rc.R().
 			SetContext(dctx).
-			SetHeader("User-Agent", "KanhaMusic/1.0").
+			SetHeader("User-Agent", "PrimeXMusic/1.0").
 			SetResult(&extResp).
 			Get(extractURL)
 		if err != nil {
-			return "", sanitizeAPIError(err, config.RiteshAPIKey)
+			return "", sanitizeAPIError(err, apiKey)
 		}
 		if rResp.IsStatusFailure() || !extResp.Success || extResp.DownloadURL == "" {
 			errMsg := extResp.Error
@@ -267,99 +322,72 @@ func (r *RiteshApiPlatform) Download(
 		if strings.HasPrefix(dlURL, "/") {
 			dlURL = apiURL + dlURL
 		}
-		if config.RiteshAPIKey != "" && !strings.Contains(dlURL, "api_key=") {
+		if apiKey != "" && !strings.Contains(dlURL, "api_key=") {
 			if strings.Contains(dlURL, "?") {
-				dlURL += "&api_key=" + url.QueryEscape(config.RiteshAPIKey)
+				dlURL += "&api_key=" + url.QueryEscape(apiKey)
 			} else {
-				dlURL += "?api_key=" + url.QueryEscape(config.RiteshAPIKey)
+				dlURL += "?api_key=" + url.QueryEscape(apiKey)
 			}
 		}
 
-		dlResp, dlErr := rc.R().
-			SetContext(dctx).
-			SetHeader("User-Agent", "KanhaMusic/1.0").
-			SetResponseSaveFileName(path).
-			Get(dlURL)
+		dlCheck, dlErr := downloadToFile(dlURL)
 		if dlErr != nil {
-			os.Remove(path)
 			return "", dlErr
 		}
-		if dlResp.IsStatusFailure() {
+		if isBadResponse(dlCheck, path) {
 			os.Remove(path)
-			return "", fmt.Errorf("riteshapi media download failed with HTTP %d", dlResp.StatusCode())
-		}
-		info, statErr := os.Stat(path)
-		if statErr != nil || info.Size() < minValidDownloadBytes {
-			os.Remove(path)
-			return "", errors.New("riteshapi returned an invalid or empty file")
+			return "", fmt.Errorf("riteshapi media download failed (HTTP %d, type=%s)", dlCheck.status, dlCheck.contentType)
 		}
 		return path, nil
 	}
 
-	// Primary Endpoint: /download with HTTP 206 range seeking support
-	streamURL := fmt.Sprintf(
-		"%s/download?query=%s&dl_type=%s&quality=%s&api_key=%s",
-		apiURL, url.QueryEscape(track.ID), dtype, quality, url.QueryEscape(config.RiteshAPIKey),
-	)
-
-	logger.Infof("[RiteshApi] Downloading track %s (%s) from %s", track.ID, dtype, apiURL)
-
-	rResp, err := rc.R().
-		SetContext(dctx).
-		SetHeader("User-Agent", "KanhaMusic/1.0").
-		SetResponseSaveFileName(path).
-		Get(streamURL)
-
-	isJSON := false
-	if rResp != nil && strings.Contains(strings.ToLower(rResp.Header().Get("Content-Type")), "application/json") {
-		isJSON = true
+	// Build ordered download candidates: primary quality, lighter quality, and musicbot redirect
+	candidates := []string{
+		fmt.Sprintf("%s/download?query=%s&dl_type=%s&quality=%s&api_key=%s",
+			apiURL, url.QueryEscape(track.ID), dtype, quality, url.QueryEscape(apiKey)),
 	}
-
-	// Fallback Endpoint for Audio: /api/musicbot/play/{vidid}?api_key={key}
-	if (err != nil || rResp.IsStatusFailure() || isJSON) && !track.Video {
-		os.Remove(path)
-		fallbackURL := fmt.Sprintf("%s/api/musicbot/play/%s?api_key=%s",
-			apiURL, url.PathEscape(track.ID), url.QueryEscape(config.RiteshAPIKey))
-
-		logger.Warnf("[RiteshApi] Primary download returned error or JSON, trying musicbot redirect fallback...")
-		rResp, err = rc.R().
-			SetContext(dctx).
-			SetHeader("User-Agent", "KanhaMusic/1.0").
-			SetResponseSaveFileName(path).
-			Get(fallbackURL)
-
-		if rResp != nil && strings.Contains(strings.ToLower(rResp.Header().Get("Content-Type")), "application/json") {
-			isJSON = true
-		} else {
-			isJSON = false
-		}
-	}
-
-	if err != nil {
-		os.Remove(path)
-		if isDownloadCancelled(err) {
-			return "", err
-		}
-		return "", sanitizeAPIError(
-			fmt.Errorf("riteshapi request failed: %w", err),
-			config.RiteshAPIKey,
+	if !track.Video {
+		candidates = append(candidates,
+			fmt.Sprintf("%s/download?query=%s&dl_type=audio&quality=128k&api_key=%s",
+				apiURL, url.QueryEscape(track.ID), url.QueryEscape(apiKey)),
+			fmt.Sprintf("%s/api/musicbot/play/%s?api_key=%s",
+				apiURL, url.PathEscape(track.ID), url.QueryEscape(apiKey)),
 		)
 	}
 
-	if rResp.IsStatusFailure() || isJSON {
+	var lastErr error
+	for i, candidateURL := range candidates {
+		logger.Infof("[RiteshApi] Downloading track %s (%s, attempt %d/%d) from %s",
+			track.ID, dtype, i+1, len(candidates), apiURL)
+
+		check, err := downloadToFile(candidateURL)
+		if err != nil {
+			if isDownloadCancelled(err) {
+				return "", err
+			}
+			lastErr = err
+			logger.Warnf("[RiteshApi] Attempt %d failed for %s: %v", i+1, track.ID, err)
+			continue
+		}
+
+		if !isBadResponse(check, path) {
+			return path, nil
+		}
+
 		os.Remove(path)
-		return "", sanitizeAPIError(fmt.Errorf(
-			"riteshapi returned HTTP %d (or invalid content-type)", rResp.StatusCode(),
-		), config.RiteshAPIKey)
+		lastErr = fmt.Errorf("HTTP %d (content-type=%s)", check.status, check.contentType)
+		logger.Warnf("[RiteshApi] Attempt %d returned invalid media for %s: %v", i+1, track.ID, lastErr)
 	}
 
-	info, statErr := os.Stat(path)
-	if statErr != nil || info.Size() < minValidDownloadBytes {
-		os.Remove(path)
-		return "", errors.New("riteshapi returned an invalid or empty file")
+	if lastErr == nil {
+		lastErr = errors.New("all riteshapi download endpoints failed")
 	}
+	return "", sanitizeAPIError(fmt.Errorf("riteshapi download failed: %w", lastErr), apiKey)
+}
 
-	return path, nil
+type restyResponseCheck struct {
+	status      int
+	contentType string
 }
 
 func getRiteshBaseURL() string {

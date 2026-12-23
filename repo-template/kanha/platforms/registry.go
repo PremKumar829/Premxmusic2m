@@ -46,7 +46,8 @@ var (
 	global = &reg{
 		byName: make(map[state.PlatformName]state.Platform),
 	}
-	rc = resty.New().SetTimeout(20 * time.Second)
+	rc         = resty.New().SetTimeout(20 * time.Second)
+	downloadRC = resty.New().SetTimeout(0)
 )
 
 func Register(p state.Platform) {

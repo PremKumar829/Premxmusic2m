@@ -563,6 +563,7 @@ func downloadFirstTrack(
 				nil,
 			)
 		} else {
+			logger.Errorf("[play] Download failed for %q (id=%s, source=%s): %v", track.Title, track.ID, track.Source, err)
 			utils.EOR(c, replyMsg, F(chatID, "play_download_failed"), nil)
 		}
 		return "", err

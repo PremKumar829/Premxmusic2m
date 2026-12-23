@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -155,56 +156,79 @@ func (y *YtdlpPlatform) Download(
 		return "", errUnsafeURL
 	}
 
-	args := []string{
-		"--no-playlist",
-		"--no-part",
-		"--geo-bypass",
-		"--no-warnings",
-		"--ignore-errors",
-		"--no-check-certificate",
-		"-q",
-		"-o", getPath(track, ".%(ext)s"),
+	if err := os.MkdirAll("downloads", 0o755); err != nil {
+		return "", fmt.Errorf("failed to create downloads dir: %w", err)
 	}
 
-	if track.Video {
-		args = append(args,
-			"-f", "(b[height>=360][height<=1080]/bv*[height>=360][height<=1080]/bv*)+(ba[abr>=180][abr<=360]/ba)/b",
-		)
-	} else {
-		args = append(args,
-			"-f", "ba[abr>=180][abr<=360]/ba",
-			"-x",
-			"--concurrent-fragments", "4",
-		)
+	isYT := y.isYouTubeURL(track.URL)
+	cookieFile := ""
+	if isYT {
+		if cf, err := cookies.GetRandomCookieFile(); err == nil && cf != "" {
+			cookieFile = cf
+		}
 	}
 
-	if y.isYouTubeURL(track.URL) {
-		if cookieFile, err := cookies.GetRandomCookieFile(); err == nil && cookieFile != "" {
+	buildArgs := func(extra []string) []string {
+		args := []string{
+			"--no-playlist",
+			"--no-part",
+			"--geo-bypass",
+			"--no-warnings",
+			"--no-check-certificate",
+			"-q",
+			"-o", getPath(track, ".%(ext)s"),
+		}
+		if isYT {
+			args = append(args, "--js-runtimes", "deno")
+		}
+		if track.Video {
+			args = append(args,
+				"-f", "b[height>=360][height<=720]/bv*[height>=360][height<=720]+ba/b",
+			)
+		} else {
+			args = append(args,
+				"-f", "ba[abr>=128]/ba/bestaudio/best",
+				"-x",
+				"--concurrent-fragments", "4",
+			)
+		}
+		if cookieFile != "" {
 			args = append(args, "--cookies", cookieFile)
 		}
+		args = append(args, extra...)
+		args = append(args, "--", safeURL)
+		return args
 	}
 
-	args = append(args, "--", safeURL)
-
-	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		findAndRemove(track)
-		if isDownloadCancelled(err) {
-			return "", err
+	runOnce := func(args []string) (string, error) {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			findAndRemove(track)
+			if isDownloadCancelled(err) {
+				return "", err
+			}
+			return "", fmt.Errorf(
+				"yt-dlp failed: %w | stderr: %s",
+				err, strings.TrimSpace(stderr.String()),
+			)
 		}
-		return "", fmt.Errorf(
-			"yt-dlp failed: %w\nstdout: %s\nstderr: %s",
-			err, strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String()),
-		)
+		p := findFile(track)
+		if p == "" {
+			return "", errors.New("yt-dlp produced no output file")
+		}
+		return p, nil
 	}
 
-	p := findFile(track)
-	if p == "" {
-		return "", errors.New("yt-dlp produced no output file")
+	p, err := runOnce(buildArgs(nil))
+	if err != nil && isYT && !isDownloadCancelled(err) {
+		logger.Warnf("YtDlp: primary YouTube download failed (%v), retrying with android/web player client", err)
+		p, err = runOnce(buildArgs([]string{"--extractor-args", "youtube:player_client=android,web"}))
+	}
+	if err != nil {
+		return "", err
 	}
 
 	logger.Infof("YtDlp: downloaded %s", p)
