@@ -40,13 +40,13 @@ export interface PreviewResponse {
 
 export const DEFAULT_REBRAND_OPTIONS: RebrandOptions = {
   botName: 'Prime X Music',
-  repoName: 'PrimeXMusic',
-  githubUsername: 'PREMGUPTA2M',
+  repoName: 'Premxmusic2m',
+  githubUsername: 'PremKumar829',
   ownerUsername: '@PREMGUPTA2M',
   supportChat: 'https://t.me/PrimeXChat07',
   supportChannel: 'https://t.me/PrimeXmusicupdates',
   dbName: 'PrimeXMusic',
-  serviceName: 'primexmusic',
+  serviceName: 'primexmusic2m',
   branchName: 'main',
   startImageUrl: '',
 };
