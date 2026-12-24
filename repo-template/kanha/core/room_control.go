@@ -362,6 +362,68 @@ func (r *RoomState) SetSpeed(speed float64) error {
 	return nil
 }
 
+// AudioFX returns the active audio effect preset name for this room.
+func (r *RoomState) AudioFX() string {
+	if r.Destroyed() {
+		return "normal"
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.audioFX == "" {
+		return "normal"
+	}
+	return r.audioFX
+}
+
+// SetAudioFX applies a live FFmpeg audio effect preset from the current playback position.
+func (r *RoomState) SetAudioFX(fx string) error {
+	if r.Destroyed() {
+		return ErrRoomDestroyed
+	}
+	switch fx {
+	case "", "normal", "bass", "8d", "slowed", "nightcore", "vocal":
+	default:
+		return fmt.Errorf("unknown audio effect: %s", fx)
+	}
+	if fx == "" {
+		fx = "normal"
+	}
+
+	r.mu.Lock()
+	if r.track == nil || r.filePath == "" {
+		r.mu.Unlock()
+		return fmt.Errorf("no track playing")
+	}
+	prevFX := r.audioFX
+	prevPlaying := r.playing
+	prevPaused := r.paused
+	prevMuted := r.muted
+	prevUpdatedAt := r.updatedAt
+	r.updatePosition()
+	r.audioFX = fx
+	r.playing = true
+	r.paused = false
+	r.muted = false
+	r.updatedAt = time.Now().Unix()
+	r.mu.Unlock()
+
+	if err := r.play(); err != nil {
+		if isCallGoneErr(err) {
+			DropRoom(r.ID)
+			return fmt.Errorf("the voice chat has ended")
+		}
+		r.mu.Lock()
+		r.audioFX = prevFX
+		r.playing = prevPlaying
+		r.paused = prevPaused
+		r.muted = prevMuted
+		r.updatedAt = prevUpdatedAt
+		r.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
 // Mute mutes playback
 func (r *RoomState) Mute() (bool, error) {
 	if r.Destroyed() {
@@ -427,10 +489,11 @@ func (r *RoomState) play() error {
 	filePath := r.filePath
 	pos := r.position
 	speed := r.speed
+	fx := r.audioFX
 	isVideo := r.track.Video
 	r.mu.RUnlock()
 
-	desc := getMediaDescription(filePath, pos, speed, isVideo)
+	desc := getMediaDescriptionWithFX(filePath, pos, speed, fx, isVideo)
 	return r.Assistant.Ntg.Play(r.ID, desc)
 }
 
@@ -438,6 +501,16 @@ func getMediaDescription(
 	url string,
 	pos int,
 	speed float64,
+	isVideo bool,
+) ntgcalls.MediaDescription {
+	return getMediaDescriptionWithFX(url, pos, speed, "normal", isVideo)
+}
+
+func getMediaDescriptionWithFX(
+	url string,
+	pos int,
+	speed float64,
+	fx string,
 	isVideo bool,
 ) ntgcalls.MediaDescription {
 	if speed < 0.5 {
@@ -455,7 +528,7 @@ func getMediaDescription(
 	}
 	baseCmd += "-v warning -i \"" + url + "\" "
 
-	audio := getAudioPipeline(baseCmd, speed)
+	audio := getAudioPipeline(baseCmd, speed, fx)
 	if !isVideo {
 		return ntgcalls.MediaDescription{
 			Microphone: audio,
@@ -472,6 +545,7 @@ func getMediaDescription(
 func getAudioPipeline(
 	baseCmd string,
 	speed float64,
+	fx string,
 ) *ntgcalls.AudioDescription {
 	audio := &ntgcalls.AudioDescription{
 		MediaSource:  ntgcalls.MediaSourceShell,
@@ -479,13 +553,23 @@ func getAudioPipeline(
 		ChannelCount: 2,
 	}
 
+	speedStr := strconv.FormatFloat(speed, 'f', 2, 64)
+	filter := "atempo=" + speedStr
+	switch fx {
+	case "bass":
+		filter = "bass=g=12:f=110:w=0.6,atempo=" + speedStr
+	case "8d":
+		filter = "apulsator=hz=0.125,atempo=" + speedStr
+	case "slowed":
+		filter = "aresample=48000,asetrate=48000*0.86,aresample=96000,aecho=0.8:0.88:55:0.35"
+	case "nightcore":
+		filter = "aresample=48000,asetrate=48000*1.18,aresample=96000"
+	case "vocal":
+		filter = "pan=stereo|c0=c0-c1|c1=c1-c0,atempo=" + speedStr
+	}
+
 	audioCmd := baseCmd
-	audioCmd += "-filter:a \"atempo=" + strconv.FormatFloat(
-		speed,
-		'f',
-		2,
-		64,
-	) + "\" "
+	audioCmd += "-filter:a \"" + filter + "\" "
 	audioCmd += "-f s16le -ac " + strconv.Itoa(int(audio.ChannelCount)) + " "
 	audioCmd += "-ar " + strconv.Itoa(int(audio.SampleRate)) + " "
 	audioCmd += "pipe:1"

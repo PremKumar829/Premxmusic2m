@@ -191,7 +191,24 @@ func handleSkip(c *td.Client, m *td.Message, cplay bool) error {
 		logger.Errorf("[skip.go] err: %v", err)
 	}
 
-	path, err := platforms.Download(context.Background(), t, statusMsg)
+	var path string
+	for attempt := 0; attempt < 3; attempt++ {
+		dlCtx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
+		path, err = platforms.Download(dlCtx, t, statusMsg)
+		cancel()
+		if err == nil {
+			break
+		}
+		if len(r.Queue()) == 0 {
+			break
+		}
+		logger.Warnf("[skip] Download failed for %q (%v), auto-skipping to next queued track", t.Title, err)
+		nextT := r.NextTrack()
+		if nextT == nil {
+			break
+		}
+		t = nextT
+	}
 	if err != nil {
 		txt := F(chatID, "stream_download_fail", locales.Arg{
 			"error": err.Error(),
@@ -220,10 +237,12 @@ func handleSkip(c *td.Client, m *td.Message, cplay bool) error {
 		return nil
 	}
 
+	recordPlayStatsAsync(chatID, m.SenderID(), plainUserName(c, m.SenderID()), t)
 	statusMsg = sendNowPlaying(c, statusMsg, chatID, r, t)
 	if statusMsg != nil {
 		r.SetStatusMsg(statusMsg)
 	}
+	triggerPreloadNext(r)
 
 	return nil
 }

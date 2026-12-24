@@ -397,6 +397,12 @@ func (y *YtdlpPlatform) SearchSoundCloud(query string) (*state.Track, error) {
 	if info.IsLive || info.ID == "" {
 		return nil, errors.New("soundcloud: no playable track")
 	}
+	if info.Duration > 0 && info.Duration < 15 {
+		return nil, errors.New("soundcloud: clip too short")
+	}
+	if !isGoodTrackMatch(q, info.Title, info.Uploader) {
+		return nil, fmt.Errorf("soundcloud: result %q did not match %q", info.Title, q)
+	}
 	trackURL := firstNonEmpty(info.URL, info.OriginalURL)
 	if _, err := sanitizeMediaURL(trackURL); err != nil {
 		return nil, fmt.Errorf("soundcloud: invalid track url: %w", err)

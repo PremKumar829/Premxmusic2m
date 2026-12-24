@@ -156,9 +156,9 @@ func tryAudioFallbacks(
 				if ctx.Err() != nil {
 					return "", false
 				}
-				if sTracks, sErr := saavn.Search(fq, 1); sErr == nil && len(sTracks) > 0 {
-					logger.Infof("[Download] JioSaavn matched (%q) -> %q", fq, sTracks[0].Title)
-					if sPath, dlErr := saavn.Download(ctx, sTracks[0], msg); dlErr == nil {
+				if sTrack, sErr := saavn.SearchMatch(fq, track.Duration); sErr == nil && sTrack != nil {
+					logger.Infof("[Download] JioSaavn matched (%q) -> %q (%ds)", fq, sTrack.Title, sTrack.Duration)
+					if sPath, dlErr := saavn.Download(ctx, sTrack, msg); dlErr == nil {
 						return sPath, true
 					} else {
 						*errs = append(*errs, "JioSaavn: "+dlErr.Error())
@@ -177,7 +177,10 @@ func tryAudioFallbacks(
 					return "", false
 				}
 				if scTrack, scErr := ytdlp.SearchSoundCloud(fq); scErr == nil && scTrack != nil {
-					logger.Infof("[Download] SoundCloud matched (%q) -> %q", fq, scTrack.Title)
+					if !isDurationClose(track.Duration, scTrack.Duration) {
+						continue
+					}
+					logger.Infof("[Download] SoundCloud matched (%q) -> %q (%ds)", fq, scTrack.Title, scTrack.Duration)
 					if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
 						return scPath, true
 					} else {
@@ -248,13 +251,13 @@ func Download(
 						ch <- raceResult{source: "JioSaavn", err: raceCtx.Err()}
 						return
 					}
-					sTracks, sErr := saavn.Search(fq, 1)
-					if sErr != nil || len(sTracks) == 0 {
+					sTrack, sErr := saavn.SearchMatch(fq, track.Duration)
+					if sErr != nil || sTrack == nil {
 						lastErr = sErr
 						continue
 					}
-					logger.Infof("[Race] JioSaavn matched (%q) -> %q", fq, sTracks[0].Title)
-					p, dlErr := saavn.Download(raceCtx, sTracks[0], msg)
+					logger.Infof("[Race] JioSaavn matched (%q) -> %q (%ds)", fq, sTrack.Title, sTrack.Duration)
+					p, dlErr := saavn.Download(raceCtx, sTrack, msg)
 					if dlErr == nil {
 						ch <- raceResult{source: "JioSaavn", path: p}
 						return
@@ -297,7 +300,10 @@ func Download(
 						return "", ctx.Err()
 					}
 					if scTrack, scErr := ytdlp.SearchSoundCloud(fq); scErr == nil && scTrack != nil {
-						logger.Infof("[Download] SoundCloud matched (%q) -> %q", fq, scTrack.Title)
+						if !isDurationClose(track.Duration, scTrack.Duration) {
+							continue
+						}
+						logger.Infof("[Download] SoundCloud matched (%q) -> %q (%ds)", fq, scTrack.Title, scTrack.Duration)
 						if scPath, dlErr := ytdlp.Download(ctx, scTrack, msg); dlErr == nil {
 							return scPath, nil
 						} else {

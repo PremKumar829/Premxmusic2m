@@ -93,32 +93,102 @@ func shouldSkipJioSaavn(query string) bool {
 	return false
 }
 
-// isGoodJioSaavnMatch checks that most meaningful query words appear in the
-// JioSaavn track's title/subtitle so unrelated popular songs are rejected.
-func isGoodJioSaavnMatch(query, title, subtitle string) bool {
-	stop := map[string]bool{
-		"song": true, "music": true, "official": true, "audio": true,
-		"video": true, "hd": true, "new": true, "latest": true,
-		"full": true, "the": true, "by": true, "from": true,
+func tokenizeMatchWords(s string) []string {
+	s = strings.ToLower(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
 	}
-	hay := strings.ToLower(title + " " + subtitle)
-	words := strings.Fields(strings.ToLower(query))
+	return strings.Fields(b.String())
+}
+
+// isGoodTrackMatch checks that meaningful query words match on whole-word boundaries
+// in title/subtitle (with at least one meaningful hit in title itself) so unrelated
+// songs, covers, or filler-word matches are rejected.
+func isGoodTrackMatch(query, title, subtitle string) bool {
+	stop := map[string]bool{
+		"song": true, "songs": true, "music": true, "official": true, "audio": true,
+		"video": true, "hd": true, "4k": true, "new": true, "latest": true,
+		"full": true, "lyrical": true, "lyrics": true, "feat": true, "ft": true,
+		"the": true, "by": true, "from": true, "in": true, "on": true, "of": true,
+		"ka": true, "ki": true, "ke": true, "ko": true, "se": true, "me": true,
+		"mein": true, "hai": true, "ho": true, "tu": true, "ek": true, "ye": true,
+		"wo": true, "ne": true, "pe": true, "par": true, "ab": true, "hi": true,
+		"bhi": true, "to": true, "toh": true, "na": true, "ya": true,
+	}
+
+	titleWords := tokenizeMatchWords(title)
+	subWords := tokenizeMatchWords(subtitle)
+	titleSet := make(map[string]bool, len(titleWords))
+	allSet := make(map[string]bool, len(titleWords)+len(subWords))
+	for _, w := range titleWords {
+		titleSet[w] = true
+		allSet[w] = true
+	}
+	for _, w := range subWords {
+		allSet[w] = true
+	}
+
+	qWords := tokenizeMatchWords(query)
 	total := 0
 	matched := 0
-	for _, w := range words {
-		w = strings.Trim(w, ".,!?-_()[]\"'")
-		if len(w) < 2 || stop[w] {
+	titleMatched := 0
+	seen := make(map[string]bool, len(qWords))
+	for _, w := range qWords {
+		if len(w) < 2 || stop[w] || seen[w] {
 			continue
 		}
+		seen[w] = true
 		total++
-		if strings.Contains(hay, w) {
+		if allSet[w] {
 			matched++
+			if titleSet[w] {
+				titleMatched++
+			}
 		}
 	}
+
 	if total == 0 {
+		// Query contained only short/stop words: require exact normalized title substring
+		qt := strings.TrimSpace(strings.ToLower(query))
+		return qt != "" && strings.Contains(strings.ToLower(title), qt)
+	}
+	if titleMatched == 0 {
+		return false
+	}
+	if float64(matched)/float64(total) < 0.75 {
+		return false
+	}
+	for _, nw := range []string{"slowed", "reverb", "lofi", "remix", "mashup", "8d", "nightcore", "karaoke", "instrumental", "ringtone", "cover"} {
+		if !titleSet[nw] || seen[nw] {
+			continue
+		}
+		if nw == "lofi" && seen["lo"] && seen["fi"] {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isGoodJioSaavnMatch(query, title, subtitle string) bool {
+	return isGoodTrackMatch(query, title, subtitle)
+}
+
+func isDurationClose(targetSec, candidateSec int) bool {
+	if targetSec <= 0 || candidateSec <= 0 {
 		return true
 	}
-	return float64(matched)/float64(total) >= 0.6
+	diff := targetSec - candidateSec
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= 15
 }
 
 func (j *JioSaavnPlatform) Name() state.PlatformName { return PlatformJioSaavn }
@@ -156,6 +226,20 @@ func (j *JioSaavnPlatform) Get(query string, video bool) ([]*state.Track, error)
 }
 
 func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, error) {
+	return j.searchWithDuration(query, limit, 0)
+}
+
+// SearchMatch returns the single JioSaavn track that best matches query AND
+// matches targetDuration within ±15 seconds (when targetDuration > 0).
+func (j *JioSaavnPlatform) SearchMatch(query string, targetDuration int) (*state.Track, error) {
+	tracks, err := j.searchWithDuration(query, 1, targetDuration)
+	if err != nil || len(tracks) == 0 {
+		return nil, err
+	}
+	return tracks[0], nil
+}
+
+func (j *JioSaavnPlatform) searchWithDuration(query string, limit, targetDuration int) ([]*state.Track, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
 		return nil, errors.New("jiosaavn: empty search query")
@@ -189,7 +273,7 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 		} `json:"results"`
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -237,13 +321,6 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 		if item.Type != "" && item.Type != "song" {
 			continue
 		}
-		baseMediaURL, err := decryptJioSaavnURL(item.MoreInfo.EncryptedMediaURL)
-		if err != nil || baseMediaURL == "" {
-			continue
-		}
-
-		// Prefer 160kbps AAC for sub-second downloads + crisp Telegram VC quality
-		mediaURL := strings.Replace(baseMediaURL, "_96.mp4", "_160.mp4", 1)
 
 		title := strings.TrimSpace(html.UnescapeString(item.Title))
 		if title == "" {
@@ -256,6 +333,18 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 
 		durStr := strings.Trim(strings.TrimSpace(string(item.MoreInfo.Duration)), "\"")
 		dur, _ := strconv.Atoi(durStr)
+		if !isDurationClose(targetDuration, dur) {
+			logger.Debugf("[JioSaavn] skip %q (dur=%ds != target=%ds)", title, dur, targetDuration)
+			continue
+		}
+
+		baseMediaURL, err := decryptJioSaavnURL(item.MoreInfo.EncryptedMediaURL)
+		if err != nil || baseMediaURL == "" {
+			continue
+		}
+
+		// Prefer 160kbps AAC for sub-second downloads + crisp Telegram VC quality
+		mediaURL := strings.Replace(baseMediaURL, "_96.mp4", "_160.mp4", 1)
 
 		artwork := strings.Replace(item.Image, "150x150.jpg", "500x500.jpg", 1)
 		artwork = strings.Replace(artwork, "50x50.jpg", "500x500.jpg", 1)
@@ -283,7 +372,7 @@ func (j *JioSaavnPlatform) Search(query string, limit int) ([]*state.Track, erro
 	}
 
 	if len(tracks) == 0 {
-		return nil, errors.New("jiosaavn: no playable tracks found")
+		return nil, errors.New("jiosaavn: no matching tracks found")
 	}
 	return tracks, nil
 }

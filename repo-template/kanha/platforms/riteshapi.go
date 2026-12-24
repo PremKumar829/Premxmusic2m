@@ -42,8 +42,8 @@ import (
 )
 
 const (
-	audioDownloadTimeout  = 15 * time.Second
-	audioAttemptTimeout   = 10 * time.Second
+	audioDownloadTimeout  = 16 * time.Second
+	audioAttemptTimeout   = 14 * time.Second
 	videoDownloadTimeout  = 60 * time.Second
 	videoAttemptTimeout   = 30 * time.Second
 	minValidDownloadBytes = 10_000

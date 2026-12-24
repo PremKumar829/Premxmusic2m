@@ -209,6 +209,20 @@ func GetPlayMarkup(chatID int64, r *RoomState, queued bool) td.ReplyMarkup {
 		DataBtn("𝟣𝟧ˢ+", prefix+"seek_15"),
 	})
 
+	extraRow := []td.InlineKeyboardButton{
+		DataBtn("❤️", prefix+"like"),
+		DataBtn("📝 ʟʏʀɪᴄs", prefix+"lyrics"),
+		DataBtn("🎛 ғx", prefix+"fx_menu"),
+	}
+	if track != nil && track.Source == "YouTube" && len(track.ID) == 11 {
+		if track.Video {
+			extraRow = append(extraRow, DataBtn("🎵", prefix+"toggle_video"))
+		} else {
+			extraRow = append(extraRow, DataBtn("🎬", prefix+"toggle_video"))
+		}
+	}
+	rows = append(rows, extraRow)
+
 	autoplayState := "disabled"
 	if r.Autoplay() {
 		autoplayState = "enabled"

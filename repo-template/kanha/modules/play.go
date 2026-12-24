@@ -402,8 +402,9 @@ func filterAndTrimTracks(
 	accepted := make([]*state.Track, 0, len(tracks))
 	skippedTitles := make([]string, 0)
 
+	maxDur := effectiveMaxDurationSecs(chatID)
 	for _, track := range tracks {
-		if track.Duration > config.DurationLimit {
+		if track.Duration > maxDur {
 			skippedTitles = append(
 				skippedTitles,
 				utils.EscapeHTML(utils.ShortTitle(track.Title, 35)),
@@ -416,7 +417,7 @@ func filterAndTrimTracks(
 	if len(skippedTitles) > 0 {
 		if len(tracks) == 1 && len(accepted) == 0 {
 			utils.EOR(c, replyMsg, F(chatID, "play_single_track_too_long", locales.Arg{
-				"limit_mins": utils.FormatDuration(config.DurationLimit),
+				"limit_mins": utils.FormatDuration(maxDur),
 				"title":      skippedTitles[0],
 			}), nil)
 			return nil, 0, fmt.Errorf("single long track skipped")
@@ -514,6 +515,9 @@ func playTracksAndRespond(
 			return err
 		}
 
+		if i == 0 && (!isActive || force) {
+			recordPlayStatsAsync(chatID, m.SenderID(), plainUserName(c, m.SenderID()), track)
+		}
 		go sendPlayLogs(c, m, track, (isActive && !force) || i > 0)
 	}
 
@@ -621,6 +625,7 @@ func finalizePlayReply(
 			buildSingleQueueReply(chatID, r, mainTrack, mention),
 			true,
 		)
+		triggerPreloadNext(r)
 		return nil
 	}
 
@@ -630,6 +635,7 @@ func finalizePlayReply(
 		buildMultiAddedText(chatID, len(tracks), mention, availableSlots, len(tracks)),
 		&td.EditTextMessageOpts{ParseMode: "HTML"},
 	)
+	triggerPreloadNext(r)
 	return nil
 }
 

@@ -105,7 +105,7 @@ func showTrackMessage(
 	}
 
 	if !queued && t.Artwork != "" && shouldShowThumb(chatID) {
-		if mp4Path, thumbPath, cleanup, err := buildAnimatedNowPlayingCard(t.Artwork); err == nil && mp4Path != "" {
+		if mp4Path, thumbPath, cleanup, err := buildAnimatedNowPlayingCardThemed(t.Artwork, database.CardTheme(chatID)); err == nil && mp4Path != "" {
 			defer cleanup()
 			var thumb *td.InputThumbnail
 			if thumbPath != "" {

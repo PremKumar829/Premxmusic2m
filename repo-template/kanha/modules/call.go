@@ -166,6 +166,22 @@ func streamEndHandler(
 				}
 				nextT.Requester = "🎵 ᴀᴜᴛᴏᴘʟᴀʏ"
 				t = nextT
+			} else if len(r.Queue()) > 0 && attempt < 2 {
+				logger.Warnf("[streamEnd] Queued track failed (%q): %v — auto-skipping to next", t.Title, dlErr)
+				nextQueued := r.NextTrack()
+				if nextQueued == nil {
+					break
+				}
+				t = nextQueued
+			} else if r.Autoplay() && attempt < 2 {
+				logger.Warnf("[streamEnd] Queued track failed (%q): %v — falling back to autoplay", t.Title, dlErr)
+				nextT := pickAutoplayCandidate(chatID, t)
+				if nextT == nil {
+					break
+				}
+				nextT.Requester = "🎵 ᴀᴜᴛᴏᴘʟᴀʏ"
+				isAutoplay = true
+				t = nextT
 			} else {
 				break
 			}
@@ -198,8 +214,12 @@ func streamEndHandler(
 		return
 	}
 
+	if !isAutoplay {
+		recordPlayStatsAsync(cid, 0, "", t)
+	}
 	statusMsg = sendNowPlaying(c, statusMsg, cid, r, t)
 	r.SetStatusMsg(statusMsg)
+	triggerPreloadNext(r)
 
 	if isAutoplay {
 		go sendAutoplayLogs(c, cid, t, statusMsg)

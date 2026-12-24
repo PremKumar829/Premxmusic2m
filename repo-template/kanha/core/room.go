@@ -60,6 +60,7 @@ type RoomState struct {
 	paused    bool         // whether playback is paused
 	muted     bool         // whether playback is muted
 	speed     float64      // playback speed multiplier
+	audioFX   string       // active audio effect preset (normal, bass, 8d, slowed, nightcore, vocal)
 	position  int          // current playback position in seconds
 	updatedAt int64        // last state-update timestamp (unix seconds)
 	loop      int          // loop mode/state value

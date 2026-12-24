@@ -81,7 +81,8 @@ func roomHandle(c *td.Client, u *td.UpdateNewCallbackQuery) error {
 	}
 	action := parts[2]
 
-	if !checkAdminOrAuth(c, u, chatID) {
+	isPublicAction := action == "like" || action == "lyrics"
+	if !isPublicAction && !checkAdminOrAuth(c, u, chatID) {
 		return nil
 	}
 
@@ -120,6 +121,14 @@ func roomHandle(c *td.Client, u *td.UpdateNewCallbackQuery) error {
 		return handleUnmuteAction(c, u, r)
 	case action == "autoplay_toggle":
 		return handleAutoplayToggleAction(c, u, r)
+	case action == "like":
+		return handleLikeAction(c, u, r)
+	case action == "lyrics":
+		return handleLyricsAction(c, u, r)
+	case action == "fx_menu":
+		return handleFXMenuAction(c, u, r)
+	case action == "toggle_video":
+		return handleToggleVideoAction(c, u, r)
 	default:
 		logger.Warnf("Unknown callback action: %s", action)
 		u.Answer(c, 0, true, F(chatID, "unknown_action"), "")

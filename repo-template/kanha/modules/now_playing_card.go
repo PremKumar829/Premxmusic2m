@@ -50,11 +50,10 @@ const (
 )
 
 var (
-	npArtHTTP         = &http.Client{Timeout: 4 * time.Second}
-	npCardSem         = make(chan struct{}, 2)
-	npRingOnce        sync.Once
-	npRingPath        string
-	npRingErr         error
+	npArtHTTP   = &http.Client{Timeout: 4 * time.Second}
+	npCardSem   = make(chan struct{}, 2)
+	npRingMu    sync.Mutex
+	npRingCache = make(map[string]string)
 )
 
 // hsvToRGB converts H in [0,1), S in [0,1], V in [0,1] into RGB floats in [0,1].
@@ -81,6 +80,53 @@ func hsvToRGB(h, s, v float64) (float64, float64, float64) {
 	}
 }
 
+func normalizeCardTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case "cyber", "gold", "crimson", "galaxy":
+		return strings.ToLower(strings.TrimSpace(theme))
+	default:
+		return "rainbow"
+	}
+}
+
+// themeRingRGB computes the neon gradient RGB color for a given angle in [-pi, pi].
+func themeRingRGB(theme string, ang float64) (float64, float64, float64) {
+	u := (ang + math.Pi) / (2.0 * math.Pi) // [0, 1)
+	wave := 0.5 + 0.5*math.Sin(2.0*math.Pi*u)
+	pulse := 0.86 + 0.14*math.Cos(2.0*ang)
+	var hue, sat float64
+	switch theme {
+	case "cyber":
+		// Electric cyan <-> deep neon blue
+		hue = 0.49 + 0.13*wave
+		sat = 0.94
+	case "gold":
+		// Warm amber <-> gleaming bright gold
+		hue = 0.08 + 0.06*wave
+		sat = 0.92
+	case "crimson":
+		// Ruby red <-> blazing coral orange
+		hue = 0.97 + 0.08*wave
+		sat = 0.95
+	case "galaxy":
+		// Ultraviolet purple <-> neon magenta-pink
+		hue = 0.74 + 0.16*wave
+		sat = 0.90
+	default:
+		// Classic full-spectrum rainbow
+		hue = u
+		sat = 0.94
+	}
+	r, g, b := hsvToRGB(hue, sat, pulse)
+	if pulse > 0.95 {
+		w := (pulse - 0.95) / 0.05 * 0.42
+		r += (1.0 - r) * w
+		g += (1.0 - g) * w
+		b += (1.0 - b) * w
+	}
+	return r, g, b
+}
+
 // roundedBoxSDF returns signed distance from point (px,py) to a rounded box
 // centered at (cx,cy) with half-extents (hw,hh) and corner radius r.
 func roundedBoxSDF(px, py, cx, cy, hw, hh, r float64) float64 {
@@ -93,64 +139,56 @@ func roundedBoxSDF(px, py, cx, cy, hw, hh, r float64) float64 {
 	return outside + inside - r
 }
 
-// ensureRainbowRingBase generates the reusable 740x740 conic rainbow gradient
-// PNG once per process so each Now Playing animation only renders the overlay + rotate.
-func ensureRainbowRingBase() (string, error) {
-	npRingOnce.Do(func() {
-		path := filepath.Join(os.TempDir(), "primex_rgb_ring_base.png")
-		img := image.NewNRGBA(image.Rect(0, 0, npRingSize, npRingSize))
-		c := float64(npRingSize) / 2.0
+// ensureThemeRingBase generates a reusable 740x740 conic neon gradient PNG once per theme.
+func ensureThemeRingBase(theme string) (string, error) {
+	theme = normalizeCardTheme(theme)
 
-		for y := 0; y < npRingSize; y++ {
-			dy := float64(y) - c
-			for x := 0; x < npRingSize; x++ {
-				dx := float64(x) - c
-				ang := math.Atan2(dy, dx)
-				hue := (ang + math.Pi) / (2.0 * math.Pi)
-				// Vivid glowing base all around with two bright sweeping neon peaks
-				pulse := 0.86 + 0.14*math.Cos(2.0*ang)
-				r, g, b := hsvToRGB(hue, 0.94, pulse)
-				if pulse > 0.95 {
-					w := (pulse - 0.95) / 0.05 * 0.42
-					r += (1.0 - r) * w
-					g += (1.0 - g) * w
-					b += (1.0 - b) * w
-				}
-				img.SetNRGBA(x, y, color.NRGBA{
-					R: uint8(math.Round(r * 255)),
-					G: uint8(math.Round(g * 255)),
-					B: uint8(math.Round(b * 255)),
-					A: 255,
-				})
-			}
+	npRingMu.Lock()
+	if cached, ok := npRingCache[theme]; ok {
+		if _, err := os.Stat(cached); err == nil {
+			npRingMu.Unlock()
+			return cached, nil
 		}
-
-		f, err := os.Create(path)
-		if err != nil {
-			npRingErr = err
-			return
-		}
-		if err := png.Encode(f, img); err != nil {
-			f.Close()
-			os.Remove(path)
-			npRingErr = err
-			return
-		}
-		if err := f.Close(); err != nil {
-			os.Remove(path)
-			npRingErr = err
-			return
-		}
-		npRingPath = path
-	})
-
-	if npRingErr != nil {
-		return "", npRingErr
 	}
-	if _, err := os.Stat(npRingPath); err != nil {
+	npRingMu.Unlock()
+
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("primex_ring_%s.png", theme))
+	img := image.NewNRGBA(image.Rect(0, 0, npRingSize, npRingSize))
+	c := float64(npRingSize) / 2.0
+
+	for y := 0; y < npRingSize; y++ {
+		dy := float64(y) - c
+		for x := 0; x < npRingSize; x++ {
+			dx := float64(x) - c
+			ang := math.Atan2(dy, dx)
+			r, g, b := themeRingRGB(theme, ang)
+			img.SetNRGBA(x, y, color.NRGBA{
+				R: uint8(math.Round(r * 255)),
+				G: uint8(math.Round(g * 255)),
+				B: uint8(math.Round(b * 255)),
+				A: 255,
+			})
+		}
+	}
+
+	f, err := os.Create(path)
+	if err != nil {
 		return "", err
 	}
-	return npRingPath, nil
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		os.Remove(path)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(path)
+		return "", err
+	}
+
+	npRingMu.Lock()
+	npRingCache[theme] = path
+	npRingMu.Unlock()
+	return path, nil
 }
 
 // sampleBilinear samples src smoothly at floating coordinates (fx, fy).
@@ -399,6 +437,10 @@ func writeCardThumb(art *image.NRGBA, outPath string) error {
 // flowing continuously around all four edges.
 // Callers must invoke cleanup after Telegram finishes sending the file.
 func buildAnimatedNowPlayingCard(artworkURL string) (mp4Path string, thumbPath string, cleanup func(), err error) {
+	return buildAnimatedNowPlayingCardThemed(artworkURL, "rainbow")
+}
+
+func buildAnimatedNowPlayingCardThemed(artworkURL, theme string) (mp4Path string, thumbPath string, cleanup func(), err error) {
 	noop := func() {}
 	select {
 	case npCardSem <- struct{}{}:
@@ -407,7 +449,7 @@ func buildAnimatedNowPlayingCard(artworkURL string) (mp4Path string, thumbPath s
 		return "", "", noop, fmt.Errorf("card renderer busy")
 	}
 
-	ringPath, err := ensureRainbowRingBase()
+	ringPath, err := ensureThemeRingBase(theme)
 	if err != nil {
 		return "", "", noop, err
 	}

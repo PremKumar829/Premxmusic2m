@@ -113,7 +113,11 @@ func sanitizeAPIError(err error, apiKey string) error {
 	if err == nil || apiKey == "" {
 		return err
 	}
-	return errors.New(strings.ReplaceAll(err.Error(), apiKey, "***REDACTED***"))
+	msg := err.Error()
+	if !strings.Contains(msg, apiKey) {
+		return err
+	}
+	return errors.New(strings.ReplaceAll(msg, apiKey, "***REDACTED***"))
 }
 
 func firstNonEmpty(vals ...string) string {

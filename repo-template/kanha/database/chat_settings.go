@@ -40,6 +40,9 @@ type ChatSettings struct {
 	CleanMode             bool      `bson:"clean_mode"`
 	CleanModeDurationMins int       `bson:"clean_mode_duration_mins"`
 	Autoplay              bool      `bson:"autoplay"`
+	CardTheme             string    `bson:"card_theme,omitempty"`
+	VoteSkipThreshold     int       `bson:"voteskip_threshold,omitempty"`
+	MaxDurationMins       int       `bson:"max_duration_mins,omitempty"`
 }
 
 func defaultChatSettings(chatID int64) *ChatSettings {
@@ -176,6 +179,66 @@ func SetAutoplay(chatID int64, enabled bool) error {
 			return false
 		}
 		s.Autoplay = enabled
+		return true
+	})
+}
+
+// CardTheme returns the animated Now Playing card theme name for a chat.
+func CardTheme(chatID int64) string {
+	s, err := getChatSettings(chatID)
+	if err != nil || s.CardTheme == "" {
+		return "rainbow"
+	}
+	return s.CardTheme
+}
+
+// SetCardTheme persists the selected animated card theme for a chat.
+func SetCardTheme(chatID int64, theme string) error {
+	return modifyChatSettings(chatID, func(s *ChatSettings) bool {
+		if s.CardTheme == theme {
+			return false
+		}
+		s.CardTheme = theme
+		return true
+	})
+}
+
+// VoteSkipThreshold returns the required number of votes to skip a track (default 3).
+func VoteSkipThreshold(chatID int64) int {
+	s, err := getChatSettings(chatID)
+	if err != nil || s.VoteSkipThreshold < 2 {
+		return 3
+	}
+	return s.VoteSkipThreshold
+}
+
+// SetVoteSkipThreshold persists the vote-skip threshold for a chat.
+func SetVoteSkipThreshold(chatID int64, threshold int) error {
+	return modifyChatSettings(chatID, func(s *ChatSettings) bool {
+		if s.VoteSkipThreshold == threshold {
+			return false
+		}
+		s.VoteSkipThreshold = threshold
+		return true
+	})
+}
+
+// MaxDurationMins returns the custom max track duration in minutes for a chat (0 = use global default).
+func MaxDurationMins(chatID int64) int {
+	s, err := getChatSettings(chatID)
+	if err != nil || s.MaxDurationMins <= 0 {
+		return 0
+	}
+	return s.MaxDurationMins
+}
+
+// SetMaxDurationMins persists the per-chat max track duration limit in minutes (0 = reset to default).
+func SetMaxDurationMins(chatID int64, mins int) error {
+	return modifyChatSettings(chatID, func(s *ChatSettings) bool {
+		if s.MaxDurationMins == mins {
+			return false
+		}
+		s.MaxDurationMins = mins
 		return true
 	})
 }
