@@ -75,6 +75,7 @@ type RoomState struct {
 	statusMsg *td.Message // latest status message in chat
 
 	Assistant *Assistant  // assistant client bound to this room
+	BotClient *td.Client  // owning bot client (main bot or cloned bot)
 	destroyed atomic.Bool // whether room cleanup has completed
 }
 
@@ -129,6 +130,7 @@ func createNewRoom(chatID int64, ass *Assistant) *RoomState {
 			playedHistory: make([]string, 0, 100),
 			engineToken:   fmt.Sprintf("ap-%d-%d", chatID, time.Now().UnixNano()),
 			Assistant:     ass,
+			BotClient:     Bot,
 		}
 		rooms[chatID] = room
 	}
@@ -142,6 +144,30 @@ func (r *RoomState) SetAssistant(ass *Assistant) {
 	r.mu.Lock()
 	r.Assistant = ass
 	r.mu.Unlock()
+}
+
+// SetBot binds the owning Telegram bot client (main or clone) to this room.
+func (r *RoomState) SetBot(c *td.Client) {
+	if r == nil || c == nil || r.Destroyed() {
+		return
+	}
+	r.mu.Lock()
+	r.BotClient = c
+	r.mu.Unlock()
+}
+
+// Client returns the Telegram bot client owning this room, falling back to core.Bot.
+func (r *RoomState) Client() *td.Client {
+	if r == nil || r.Destroyed() {
+		return Bot
+	}
+	r.mu.RLock()
+	c := r.BotClient
+	r.mu.RUnlock()
+	if c != nil {
+		return c
+	}
+	return Bot
 }
 
 func AllRooms() map[int64]*RoomState {
@@ -189,7 +215,7 @@ func (r *RoomState) updatePosition() {
 
 	if r.playing && !r.paused {
 		r.position += int(elapsed * r.speed)
-		if r.position >= r.track.Duration {
+		if r.track.Duration > 0 && r.position >= r.track.Duration {
 			r.position = r.track.Duration
 			r.playing = false
 		}

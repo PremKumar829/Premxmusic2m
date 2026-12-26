@@ -409,20 +409,40 @@ func getRiteshBaseURL() string {
 }
 
 func parseDurationString(durStr string) int {
-	parts := strings.Split(strings.TrimSpace(durStr), ":")
+	s := strings.Trim(strings.TrimSpace(durStr), "\"")
+	if s == "" || strings.EqualFold(s, "null") {
+		return 0
+	}
+	parts := strings.Split(s, ":")
 	switch len(parts) {
+	case 1:
+		sec, err := strconv.Atoi(parts[0])
+		if err != nil || sec < 0 {
+			if f, ferr := strconv.ParseFloat(parts[0], 64); ferr == nil && f > 0 {
+				return int(f)
+			}
+			return 0
+		}
+		return sec
 	case 2:
 		m, _ := strconv.Atoi(parts[0])
-		s, _ := strconv.Atoi(parts[1])
-		return m*60 + s
+		sec, _ := strconv.Atoi(parts[1])
+		return m*60 + sec
 	case 3:
 		h, _ := strconv.Atoi(parts[0])
 		m, _ := strconv.Atoi(parts[1])
-		s, _ := strconv.Atoi(parts[2])
-		return h*3600 + m*60 + s
+		sec, _ := strconv.Atoi(parts[2])
+		return h*3600 + m*60 + sec
 	default:
 		return 0
 	}
+}
+
+func parseDurationRaw(raw json.RawMessage) int {
+	if len(raw) == 0 {
+		return 0
+	}
+	return parseDurationString(string(raw))
 }
 
 // ============================================================================
@@ -444,11 +464,13 @@ func RiteshSearch(query string, limit int) ([]*state.Track, error) {
 
 	var resp struct {
 		Result []struct {
-			Type       string `json:"type"`
-			ID         string `json:"id"`
-			Title      string `json:"title"`
-			Duration   string `json:"duration"`
-			Thumbnails []struct {
+			Type        string          `json:"type"`
+			ID          string          `json:"id"`
+			Title       string          `json:"title"`
+			Duration    json.RawMessage `json:"duration"`
+			DurationSec int             `json:"duration_sec"`
+			DurationMin string          `json:"duration_min"`
+			Thumbnails  []struct {
 				URL string `json:"url"`
 			} `json:"thumbnails"`
 			Link string `json:"link"`
@@ -483,10 +505,17 @@ func RiteshSearch(query string, limit int) ([]*state.Track, error) {
 		if link == "" {
 			link = "https://www.youtube.com/watch?v=" + item.ID
 		}
+		dur := parseDurationRaw(item.Duration)
+		if dur <= 0 && item.DurationSec > 0 {
+			dur = item.DurationSec
+		}
+		if dur <= 0 && item.DurationMin != "" {
+			dur = parseDurationString(item.DurationMin)
+		}
 		tracks = append(tracks, &state.Track{
 			ID:       item.ID,
 			Title:    item.Title,
-			Duration: parseDurationString(item.Duration),
+			Duration: dur,
 			Artwork:  artwork,
 			URL:      link,
 			Source:   PlatformYouTube,

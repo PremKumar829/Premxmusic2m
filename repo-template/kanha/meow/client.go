@@ -207,6 +207,10 @@ func (c *Client) Close() {
 
 		close(c.stop)
 		c.wg.Wait()
+
+		if c.manager != nil {
+			c.manager.RemoveClient(c)
+		}
 	})
 }
 

@@ -60,7 +60,7 @@ func helpHandler(c *td.Client, m *td.Message) error {
 
 	if !m.IsPrivate() {
 		_, err := m.ReplyText(c, F(m.ChatID(), "help_private_only"), &td.SendTextMessageOpts{
-			ReplyMarkup: core.GetGroupHelpKeyboard(m.ChatID()),
+			ReplyMarkup: core.GetGroupHelpKeyboardFor(m.ChatID(), c),
 		})
 		return err
 	}

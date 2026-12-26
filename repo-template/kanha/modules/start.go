@@ -36,12 +36,12 @@ func startHandler(c *td.Client, m *td.Message) error {
 	}
 
 	if !m.IsPrivate() {
-		database.AddServedChat(m.ChatID())
+		trackServedChat(c, m.ChatID())
 		_, err := m.ReplyText(c, F(m.ChatID(), "start_group"), nil)
 		return err
 	}
 
-	database.AddServedUser(m.ChatID())
+	trackServedUser(c, m.ChatID())
 	sender, _ := m.GetUser(c)
 
 	if m.Args() == "pm_help" {
@@ -97,7 +97,7 @@ func handlePmStart(c *td.Client, m *td.Message, sender *td.User) error {
 	reactToStartMessage(c, m.ChatID(), m.Id)
 
 	caption := startCaption(c, m.ChatID(), sender, m.SenderID())
-	markup := core.GetStartMarkup(m.ChatID())
+	markup := core.GetStartMarkupFor(m.ChatID(), c)
 	effectID := randomStartEffectID()
 
 	if image := config.StartImage(); image != "" {
@@ -142,7 +142,7 @@ func startCB(c *td.Client, cb *td.UpdateNewCallbackQuery) error {
 	sender, _ := c.GetUser(cb.SenderUserId)
 
 	caption := startCaption(c, cb.ChatId, sender, cb.SenderUserId)
-	markup := core.GetStartMarkup(cb.ChatId)
+	markup := core.GetStartMarkupFor(cb.ChatId, c)
 
 	if config.StartImage() == "" {
 		_, err = cb.EditMessageText(c, caption, &td.EditTextMessageOpts{

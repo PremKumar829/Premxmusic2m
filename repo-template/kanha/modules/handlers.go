@@ -32,6 +32,26 @@ func Init(bot *td.Client, assistants *core.AssistantManager) {
 
 	go RestoreVCLoggerSessions()
 
+	registerBotHandlers(bot, true)
+
+	assistants.ForEach(func(a *core.Assistant) {
+		a.Ntg.OnStreamEnd(streamEndHandler)
+		a.Ntg.OnCallDiscarded(callDiscardedHandler)
+	})
+
+	go MonitorRooms()
+
+	autoLeaveSvc.Start()
+	cleanScheduler.start()
+
+	if config.SetCmds && config.OwnerID != 0 {
+		go setBotCommands(bot)
+	}
+
+	go restoreClonesAsync()
+}
+
+func registerBotHandlers(bot *td.Client, isMain bool) {
 	// td client handlers
 	bot.OnCommand("start", WithBlacklistMessage(startHandler))
 	bot.OnCommand("help", WithBlacklistMessage(helpHandler))
@@ -87,11 +107,13 @@ func Init(bot *td.Client, assistants *core.AssistantManager) {
 	bot.OnCommand("activevc", WithBlacklistMessage(activeHandler))
 	bot.OnCommand("activevoice", WithBlacklistMessage(activeHandler))
 	bot.OnCommand("addsudo", WithBlacklistMessage(handleAddSudo))
-	bot.OnCommand("ev", WithBlacklistMessage(evalCommandHandler))
-	bot.OnCommand("eval", WithBlacklistMessage(evalCommandHandler))
-	bot.OnCommand("sh", WithBlacklistMessage(shellHandler))
-	bot.OnCommand("bash", WithBlacklistMessage(shellHandler))
-	bot.OnCommand("shell", WithBlacklistMessage(shellHandler))
+	if isMain {
+		bot.OnCommand("ev", WithBlacklistMessage(evalCommandHandler))
+		bot.OnCommand("eval", WithBlacklistMessage(evalCommandHandler))
+		bot.OnCommand("sh", WithBlacklistMessage(shellHandler))
+		bot.OnCommand("bash", WithBlacklistMessage(shellHandler))
+		bot.OnCommand("shell", WithBlacklistMessage(shellHandler))
+	}
 	bot.OnCommand("json", WithBlacklistMessage(jsonHandle))
 	bot.OnCommand("log", WithBlacklistMessage(logsHandler))
 	bot.OnCommand("logs", WithBlacklistMessage(logsHandler))
@@ -253,17 +275,26 @@ func Init(bot *td.Client, assistants *core.AssistantManager) {
 	bot.OnUpdateNewCallbackQuery(WithBlacklistCallback(themeCallbackHandler), callbackquery.Regex("^theme:[a-z]+$"))
 	bot.OnUpdateNewCallbackQuery(WithBlacklistCallback(panelCallbackHandler), callbackquery.Regex("^panel:[a-z_]+$"))
 
-	assistants.ForEach(func(a *core.Assistant) {
-		a.Ntg.OnStreamEnd(streamEndHandler)
-		a.Ntg.OnCallDiscarded(callDiscardedHandler)
-	})
-
-	go MonitorRooms()
-
-	autoLeaveSvc.Start()
-	cleanScheduler.start()
-
-	if config.SetCmds && config.OwnerID != 0 {
-		go setBotCommands(bot)
+	// Bot Clone System (registered on main bot; main owner keeps full access inside every clone)
+	if isMain {
+		bot.OnCommand("clone", WithBlacklistMessage(cloneHandler))
+		bot.OnCommand("myclones", WithBlacklistMessage(myClonesHandler))
+		bot.OnCommand("delclone", WithBlacklistMessage(delCloneHandler))
+		bot.OnCommand("rmclone", WithBlacklistMessage(delCloneHandler))
+		bot.OnCommand("stopclone", WithBlacklistMessage(delCloneHandler))
+		bot.OnCommand("clones", WithBlacklistMessage(clonesListHandler))
+		bot.OnCommand("listclones", WithBlacklistMessage(clonesListHandler))
+		bot.OnCommand("allclones", WithBlacklistMessage(clonesListHandler))
+		bot.OnCommand("cloneinfo", WithBlacklistMessage(cloneInfoHandler))
+		bot.OnCommand("clonestart", WithBlacklistMessage(cloneStartHandler))
+		bot.OnCommand("clonestop", WithBlacklistMessage(cloneStopHandler))
+		bot.OnCommand("clonetoken", WithBlacklistMessage(cloneTokenHandler))
+		bot.OnCommand("clonebroadcast", WithBlacklistMessage(cloneBroadcastHandler))
+		bot.OnCommand("cbcast", WithBlacklistMessage(cloneBroadcastHandler))
+		bot.OnCommand("cgcast", WithBlacklistMessage(cloneBroadcastHandler))
+		bot.OnCommand("bcastall", WithBlacklistMessage(broadcastAllHandler))
+		bot.OnCommand("broadcastall", WithBlacklistMessage(broadcastAllHandler))
+		bot.OnUpdateNewCallbackQuery(WithBlacklistCallback(cloneControlCallback), callbackquery.Regex("^clone:(start|stop|restart|del):\\d+$"))
+		bot.OnUpdateNewCallbackQuery(WithBlacklistCallback(cloneBroadcastCancelCB), callbackquery.Regex("^cbcast_cancel$"))
 	}
 }

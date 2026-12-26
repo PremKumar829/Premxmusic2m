@@ -116,7 +116,7 @@ func handleChatMemberAdd(c *td.Client, m *td.Message) error {
 		if _, rerr := m.ReplyText(c, F(chatID, "bot_added_normal"), nil); rerr != nil {
 			return rerr
 		}
-		database.AddServedChat(chatID)
+		trackServedChat(c, chatID)
 
 		totalChats, _ := database.TotalServedChats()
 		logArgs := buildLogArgs(c, m, chatID, "added")
@@ -139,7 +139,7 @@ func handleChatMemberAdd(c *td.Client, m *td.Message) error {
 func handleUserBlocked(c *td.Client, u *td.UpdateChatMember, userID int64) {
 	logger.Infof("User %d blocked or stopped the bot", userID)
 
-	_ = database.RemoveServedUser(userID)
+	untrackServedUser(c, userID)
 
 	if config.LoggerID == 0 || config.LoggerID == userID || !isLoggerEnabled() {
 		return
@@ -189,7 +189,7 @@ func handleBotRemoved(c *td.Client, u *td.UpdateChatMember, chatID int64) {
 	cleanScheduler.cancel(chatID)
 	core.DropRoom(chatID)
 	core.DropChatState(chatID)
-	_ = database.RemoveServedChat(chatID)
+	untrackServedChat(c, chatID)
 
 	if config.LoggerID == 0 || config.LoggerID == chatID || !isLoggerEnabled() {
 		return

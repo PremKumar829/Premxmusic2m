@@ -109,10 +109,14 @@ func (m *ClientManager) Start() {
 func (m *ClientManager) Stop() {
 	m.closeOnce.Do(func() {
 		m.mu.RLock()
+		clients := make([]*Client, 0, len(m.clients))
 		for _, c := range m.clients {
-			c.Close()
+			clients = append(clients, c)
 		}
 		m.mu.RUnlock()
+		for _, c := range clients {
+			c.Close()
+		}
 		close(m.stop)
 		m.wg.Wait()
 	})
@@ -168,5 +172,9 @@ func (m *ClientManager) handleRaw(res string) {
 			return
 		}
 	}
-	c.updates <- obj
+	select {
+	case c.updates <- obj:
+	case <-c.stop:
+	default:
+	}
 }

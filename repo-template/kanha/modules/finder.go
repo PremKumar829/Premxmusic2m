@@ -153,6 +153,7 @@ func findCallbackHandler(c *td.Client, u *td.UpdateNewCallbackQuery) error {
 			}
 			return
 		}
+		room.SetBot(c)
 		room.Parse()
 		chatState, err := core.ChatStateFor(room.ID)
 		if err != nil {

@@ -34,10 +34,14 @@ var F func(chatID int64, key string, values ...locales.Arg) string
 var Bot *td.Client
 
 func botUsername() string {
-	if Bot == nil || Bot.Me == nil || Bot.Me.Usernames == nil {
+	return botUsernameFor(Bot)
+}
+
+func botUsernameFor(c *td.Client) string {
+	if c == nil || c.Me == nil || c.Me.Usernames == nil {
 		return ""
 	}
-	usernames := Bot.Me.Usernames.ActiveUsernames
+	usernames := c.Me.Usernames.ActiveUsernames
 	if len(usernames) == 0 {
 		return ""
 	}
@@ -209,20 +213,6 @@ func GetPlayMarkup(chatID int64, r *RoomState, queued bool) td.ReplyMarkup {
 		DataBtn("𝟣𝟧ˢ+", prefix+"seek_15"),
 	})
 
-	extraRow := []td.InlineKeyboardButton{
-		DataBtn("❤️", prefix+"like"),
-		DataBtn("📝 ʟʏʀɪᴄs", prefix+"lyrics"),
-		DataBtn("🎛 ғx", prefix+"fx_menu"),
-	}
-	if track != nil && track.Source == "YouTube" && len(track.ID) == 11 {
-		if track.Video {
-			extraRow = append(extraRow, DataBtn("🎵", prefix+"toggle_video"))
-		} else {
-			extraRow = append(extraRow, DataBtn("🎬", prefix+"toggle_video"))
-		}
-	}
-	rows = append(rows, extraRow)
-
 	autoplayState := "disabled"
 	if r.Autoplay() {
 		autoplayState = "enabled"
@@ -241,12 +231,20 @@ func GetPlayMarkup(chatID int64, r *RoomState, queued bool) td.ReplyMarkup {
 }
 
 func GetGroupHelpKeyboard(chatID int64) td.ReplyMarkup {
+	return GetGroupHelpKeyboardFor(chatID, Bot)
+}
+
+func GetGroupHelpKeyboardFor(chatID int64, c *td.Client) td.ReplyMarkup {
+	uname := botUsernameFor(c)
+	if uname == "" {
+		uname = botUsername()
+	}
 	return &td.ReplyMarkupInlineKeyboard{
 		Rows: [][]td.InlineKeyboardButton{
 			{
 				UrlBtn(
 					F(chatID, "GC_HELP_BTN"),
-					"https://t.me/"+botUsername()+"?start=pm_help",
+					"https://t.me/"+uname+"?start=pm_help",
 				),
 			},
 		},
@@ -254,12 +252,20 @@ func GetGroupHelpKeyboard(chatID int64) td.ReplyMarkup {
 }
 
 func GetStartMarkup(chatID int64) td.ReplyMarkup {
+	return GetStartMarkupFor(chatID, Bot)
+}
+
+func GetStartMarkupFor(chatID int64, c *td.Client) td.ReplyMarkup {
+	uname := botUsernameFor(c)
+	if uname == "" {
+		uname = botUsername()
+	}
 	return &td.ReplyMarkupInlineKeyboard{
 		Rows: [][]td.InlineKeyboardButton{
 			{
 				UrlBtn(
 					F(chatID, "ADD_ME_BTN"),
-					"https://t.me/"+botUsername()+"?startgroup&admin=invite_users",
+					"https://t.me/"+uname+"?startgroup&admin=invite_users",
 				),
 			},
 			{

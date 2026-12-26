@@ -1022,6 +1022,34 @@ async function startServer() {
     res.sendFile(BANNER_DISK_PATH);
   });
 
+  app.get('/api/download-update-banner', (_req, res) => {
+    const updateBannerPath = path.resolve(
+      __dirname,
+      'src/assets/images/primex_update_banner_1798104643230.jpg',
+    );
+    if (!fs.existsSync(updateBannerPath)) {
+      res.status(404).json({error: 'Update banner image not found.'});
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Disposition', 'attachment; filename="primex-update-banner-v2.jpg"');
+    res.sendFile(updateBannerPath);
+  });
+
+  app.get('/api/download-clone-thumbnail', (_req, res) => {
+    const cloneThumbPath = path.resolve(
+      __dirname,
+      'src/assets/images/primex_clone_thumbnail_1798294832211.jpg',
+    );
+    if (!fs.existsSync(cloneThumbPath)) {
+      res.status(404).json({error: 'Clone thumbnail image not found.'});
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Disposition', 'attachment; filename="primex-clone-update.jpg"');
+    res.sendFile(cloneThumbPath);
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const {createServer: createViteServer} = await import('vite');

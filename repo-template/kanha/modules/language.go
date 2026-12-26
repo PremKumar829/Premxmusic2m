@@ -32,7 +32,7 @@ import (
 
 func langHandler(c *td.Client, m *td.Message) error {
 	if m.IsPrivate() {
-		database.AddServedUser(m.ChatID())
+		trackServedUser(c, m.ChatID())
 		return showLangMenu(c, m)
 	}
 	if !isSuperGroup(c, m) || !filterAuthUsers(c, m) {

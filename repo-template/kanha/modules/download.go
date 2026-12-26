@@ -242,9 +242,9 @@ func repoHandler(c *td.Client, m *td.Message) error {
 
 	chatID := m.ChatID()
 	if m.IsPrivate() {
-		database.AddServedUser(chatID)
+		trackServedUser(c, chatID)
 	} else {
-		database.AddServedChat(chatID)
+		trackServedChat(c, chatID)
 	}
 
 	devURL := ""

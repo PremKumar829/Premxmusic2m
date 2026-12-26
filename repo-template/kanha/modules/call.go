@@ -77,11 +77,12 @@ func callDiscardedHandler(chatID int64) {
 	logger.Debugf("[callDiscardedHandler] Group call discarded in chat %d", chatID)
 
 	scheduleOldPlayingMessage(r)
+	botClient := r.Client()
 	cid := r.ChatID
 	apClearChat(chatID)
 	core.DropRoom(chatID)
 
-	if _, err := core.Bot.SendTextMessage(cid, F(cid, "call_discarded"), nil); err != nil {
+	if _, err := botClient.SendTextMessage(cid, F(cid, "call_discarded"), nil); err != nil {
 		logger.Error(err)
 	}
 }
@@ -103,7 +104,7 @@ func streamEndHandler(
 	}
 	scheduleOldPlayingMessage(r)
 
-	c := core.Bot
+	c := r.Client()
 	cid := r.ChatID
 	r.Parse()
 

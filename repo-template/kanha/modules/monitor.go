@@ -67,14 +67,15 @@ func MonitorRooms() {
 				text := nowPlayingText(r.ChatID, track)
 				markup := core.GetPlayMarkup(r.ChatID, r, false)
 
+				botClient := r.Client()
 				switch statusMsg.Content.(type) {
 				case *td.MessagePhoto, *td.MessageAnimation:
-					_, _ = statusMsg.EditCaption(core.Bot, text, &td.EditCaptionOpts{
+					_, _ = statusMsg.EditCaption(botClient, text, &td.EditCaptionOpts{
 						ParseMode:   td.ParseModeHTML,
 						ReplyMarkup: markup,
 					})
 				default:
-					_, _ = statusMsg.EditText(core.Bot, text, &td.EditTextMessageOpts{
+					_, _ = statusMsg.EditText(botClient, text, &td.EditTextMessageOpts{
 						ParseMode:             td.ParseModeHTML,
 						ReplyMarkup:           markup,
 						DisableWebPagePreview: true,

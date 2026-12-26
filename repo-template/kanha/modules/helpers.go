@@ -415,6 +415,10 @@ func WithBlacklistMessage(
 			return td.EndGroups
 		}
 
+		if r, ok := core.RoomFor(m.ChatID()); ok && r != nil {
+			r.SetBot(c)
+		}
+
 		err := handler(c, m)
 
 		if m.IsCommand() {

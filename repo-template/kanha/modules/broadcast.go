@@ -318,6 +318,27 @@ func loadBroadcastTargets(
 	flags *BroadcastFlags,
 	m *td.Message,
 ) (chats, users []int64, err error) {
+	if cloneID := core.CloneIDOf(c); cloneID != 0 {
+		doc, derr := database.GetClonedBot(cloneID)
+		if derr != nil {
+			if _, rerr := m.ReplyText(c, F(chatID, "broadcast_fetch_chats_failed", locales.Arg{
+				"error": html.EscapeString(derr.Error()),
+			}), nil); rerr != nil {
+				return nil, nil, rerr
+			}
+			return nil, nil, derr
+		}
+		if doc != nil {
+			if !flags.NoChat {
+				chats = doc.ServedChats
+			}
+			if !flags.NoUser {
+				users = doc.ServedUsers
+			}
+		}
+		return chats, users, nil
+	}
+
 	if !flags.NoChat {
 		chats, err = database.ServedChats()
 		if err != nil {

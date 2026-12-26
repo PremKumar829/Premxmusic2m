@@ -56,6 +56,9 @@ func Init() (func(), error) {
 	}
 
 	shutdown := func() {
+		logger.Info("Stopping cloned bots...")
+		CloseAllClones()
+
 		logger.Info("Stopping bot...")
 		Bot.Close()
 
@@ -134,12 +137,14 @@ func initBot() error {
 // clientPanicHandler marshals the raw update that caused a handler panic and
 // forwards it to the logger chat together with the panic value and stack trace.
 func clientPanicHandler(c *td.Client, update td.TlObject, r any) {
+	logger.Errorf("Bot handler panic: %v", r)
 	sendErrorReport(c, "panic", update, r, string(debug.Stack()))
 }
 
 // clientErrorHandler does the same for handler errors, then lets the library
 // continue dispatching the remaining handlers.
 func clientErrorHandler(c *td.Client, update td.TlObject, err error) error {
+	logger.Errorf("Bot handler error: %v", err)
 	sendErrorReport(c, "error", update, err, "")
 	return nil
 }

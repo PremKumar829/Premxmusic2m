@@ -436,6 +436,7 @@ func playLikesHandler(c *td.Client, m *td.Message) error {
 		_, rerr := m.ReplyText(c, err.Error(), nil)
 		return rerr
 	}
+	room.SetBot(c)
 	room.Parse()
 	statusMsg, _ := m.ReplyText(c, fmt.Sprintf("❤️ <i>Loading %d liked songs...</i>", len(songs)), &td.SendTextMessageOpts{ParseMode: "HTML"})
 
@@ -646,6 +647,7 @@ func dedicateHandler(c *td.Client, m *td.Message) error {
 		_, rerr := m.ReplyText(c, err.Error(), nil)
 		return rerr
 	}
+	room.SetBot(c)
 	room.Parse()
 	statusMsg, err := m.ReplyText(c, fmt.Sprintf("💝 <i>Dedicating</i> <b>%s</b> to %s...", utils.EscapeHTML(songQuery), targetLabel), &td.SendTextMessageOpts{ParseMode: "HTML"})
 	if err != nil {

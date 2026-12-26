@@ -62,7 +62,7 @@ func isSuperGroup(c *td.Client, m *td.Message) bool {
 		if _, err := m.ReplyText(c, F(m.ChatID(), "only_supergroup"), nil); err != nil {
 			logger.Error(err)
 		}
-		database.AddServedUser(m.ChatID())
+		trackServedUser(c, m.ChatID())
 		return false
 	}
 
@@ -76,7 +76,7 @@ func isSuperGroup(c *td.Client, m *td.Message) bool {
 		return false
 	}
 
-	database.AddServedChat(m.ChatID())
+	trackServedChat(c, m.ChatID())
 	return true
 }
 

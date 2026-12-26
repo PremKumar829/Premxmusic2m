@@ -18,7 +18,10 @@
 package core
 
 import (
+	"context"
 	"fmt"
+	"math"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -29,6 +32,27 @@ import (
 	state "KanhaMusic/kanha/core/models"
 	"KanhaMusic/ntgcalls"
 )
+
+func probeMediaDuration(filePath string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(
+		ctx,
+		"ffprobe",
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		filePath,
+	).Output()
+	if err != nil {
+		return 0
+	}
+	sec, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || sec <= 0 || math.IsNaN(sec) || math.IsInf(sec, 0) {
+		return 0
+	}
+	return int(math.Round(sec))
+}
 
 // isCallGoneErr reports whether err indicates the underlying native call no
 // longer exists (e.g. the voice chat was ended/discarded on Telegram's side
@@ -58,6 +82,17 @@ func (r *RoomState) Play(t *state.Track, path string, force ...bool) error {
 	}
 
 	forcePlay := len(force) > 0 && force[0]
+
+	if t != nil && t.Duration <= 0 && path != "" && !isStreamURL(path) {
+		r.mu.RLock()
+		willPlayNow := forcePlay || !r.playing || r.track == nil
+		r.mu.RUnlock()
+		if willPlayNow {
+			if d := probeMediaDuration(path); d > 0 {
+				t.Duration = d
+			}
+		}
+	}
 
 	r.mu.Lock()
 	shouldQueue := !forcePlay && r.playing && r.track != nil

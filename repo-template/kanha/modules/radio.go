@@ -143,6 +143,7 @@ func startRadioStation(c *td.Client, chatID, userID int64, mention string, statu
 		}
 		return err
 	}
+	room.SetBot(c)
 	room.Parse()
 
 	chatState, err := core.ChatStateFor(room.ID)

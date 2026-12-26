@@ -30,7 +30,6 @@ import (
 
 	"KanhaMusic/config"
 	"KanhaMusic/kanha/core"
-	"KanhaMusic/kanha/database"
 	"KanhaMusic/kanha/locales"
 )
 
@@ -83,9 +82,9 @@ func pingHandler(c *td.Client, m *td.Message) error {
 
 	if m.IsPrivate() {
 		m.Delete(c, true)
-		database.AddServedUser(chatID)
+		trackServedUser(c, chatID)
 	} else {
-		database.AddServedChat(chatID)
+		trackServedChat(c, chatID)
 	}
 
 	start := time.Now()

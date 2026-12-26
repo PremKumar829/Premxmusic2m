@@ -256,6 +256,7 @@ func preparePlayRequest(c *td.Client, m *td.Message, cplay bool) (*core.RoomStat
 		}
 		return nil, nil, err
 	}
+	room.SetBot(c)
 	room.Parse()
 
 	if config.QueueLimit > 0 && len(room.Queue()) >= config.QueueLimit {

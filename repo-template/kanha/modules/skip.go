@@ -182,7 +182,7 @@ func handleSkip(c *td.Client, m *td.Message, cplay bool) error {
 		return err
 	}
 
-	statusMsg, err := core.Bot.SendTextMessage(
+	statusMsg, err := c.SendTextMessage(
 		chatID,
 		F(chatID, "stream_downloading_next"),
 		nil,
@@ -217,7 +217,7 @@ func handleSkip(c *td.Client, m *td.Message, cplay bool) error {
 		if statusMsg != nil {
 			utils.EOR(c, statusMsg, txt, nil)
 		} else {
-			core.Bot.SendTextMessage(chatID, txt, nil)
+			c.SendTextMessage(chatID, txt, nil)
 		}
 
 		scheduleOldPlayingMessage(r)
@@ -230,7 +230,7 @@ func handleSkip(c *td.Client, m *td.Message, cplay bool) error {
 		if statusMsg != nil {
 			utils.EOR(c, statusMsg, txt, nil)
 		} else {
-			core.Bot.SendTextMessage(chatID, txt, nil)
+			c.SendTextMessage(chatID, txt, nil)
 		}
 		scheduleOldPlayingMessage(r)
 		core.DropRoom(r.ID)
@@ -271,7 +271,7 @@ func handleAutoplaySkip(c *td.Client, m *td.Message, cplay bool) error {
 		return err
 	}
 
-	statusMsg, err := core.Bot.SendTextMessage(
+	statusMsg, err := c.SendTextMessage(
 		chatID,
 		F(chatID, "stream_downloading_next"),
 		nil,
@@ -320,7 +320,7 @@ func handleAutoplaySkip(c *td.Client, m *td.Message, cplay bool) error {
 		if statusMsg != nil {
 			utils.EOR(c, statusMsg, txt, nil)
 		} else {
-			core.Bot.SendTextMessage(chatID, txt, nil)
+			c.SendTextMessage(chatID, txt, nil)
 		}
 		scheduleOldPlayingMessage(r)
 		core.DropRoom(r.ID)
@@ -332,7 +332,7 @@ func handleAutoplaySkip(c *td.Client, m *td.Message, cplay bool) error {
 		if statusMsg != nil {
 			utils.EOR(c, statusMsg, txt, nil)
 		} else {
-			core.Bot.SendTextMessage(chatID, txt, nil)
+			c.SendTextMessage(chatID, txt, nil)
 		}
 		scheduleOldPlayingMessage(r)
 		core.DropRoom(r.ID)
