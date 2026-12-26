@@ -1,4 +1,4 @@
-name: KanhaMusic CI (Build, Format & Docker)
+name: Prime X Music CI (Build, Format & Docker)
 
 on:
   push:
@@ -65,4 +65,4 @@ jobs:
 
       - name: Build Docker image
         run: |
-          docker build . --file Dockerfile --tag kanhamusic:latest
+          docker build . --file Dockerfile --tag premxmusic:latest

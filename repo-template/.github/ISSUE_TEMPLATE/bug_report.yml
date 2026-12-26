@@ -1,12 +1,12 @@
 name: Bug Report
-description: Create a report to help us improve KanhaMusic
+description: Create a report to help us improve Prime X Music
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to fill out this bug report for KanhaMusic!
+        Thanks for taking the time to fill out this bug report for Prime X Music!
   - type: textarea
     id: what-happened
     attributes:

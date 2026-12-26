@@ -1,12 +1,12 @@
 name: Feature Request
-description: Suggest an idea or feature for KanhaMusic
+description: Suggest an idea or feature for Prime X Music
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Have an idea to make KanhaMusic even better? Let us know!
+        Have an idea to make Prime X Music even better? Let us know!
   - type: textarea
     id: feature-description
     attributes:

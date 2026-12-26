@@ -1,11 +1,11 @@
 #!/bin/bash
 # ==============================================================
-# KanhaMusic - Systemd Service Installer for VPS
+# Prime X Music - Systemd Service Installer for VPS
 # ==============================================================
 set -e
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICE_NAME="kanhamusic"
+SERVICE_NAME="premxmusic"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 
 echo -e "\033[1;34m⚙️  Configuring ${SERVICE_NAME} systemd service...\033[0m"
@@ -17,7 +17,7 @@ fi
 
 cat <<EOF > "$SERVICE_FILE"
 [Unit]
-Description=KanhaMusic Telegram Voice Chat Engine
+Description=Prime X Music Telegram Voice Chat Engine
 After=network.target network-online.target
 Wants=network-online.target
 

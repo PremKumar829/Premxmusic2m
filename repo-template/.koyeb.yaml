@@ -1,10 +1,10 @@
-name: kanhamusic
+name: premxmusic2m
 services:
-  - name: kanhamusic
+  - name: premxmusic2m
     type: worker
     git:
-      repository: Kanha-Team/KanhaMusic
-      branch: dev
+      repository: PremKumar829/Premxmusic2m
+      branch: main
       builder: dockerfile
       dockerfile: Dockerfile
     env:

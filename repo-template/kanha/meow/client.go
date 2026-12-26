@@ -153,8 +153,6 @@ func NewClient(apiID int32, apiHash, tokenOrPhone string, config *ClientOpts) (*
 
 // initClient initializes the client's internal state and processor loop exactly once.
 func (c *Client) initClient() {
-	tdjson.Send(c.clientID, `{"@type": "getOption", "name": "version"}`)
-
 	c.startOnce.Do(func() {
 		if c.manager == nil {
 			m := GetDefaultManager(c.config.LibraryPath)
@@ -163,6 +161,11 @@ func (c *Client) initClient() {
 
 		c.wg.Add(1)
 		go c.processor()
+
+		// Send the initial TDLib request only after the client is registered in
+		// ClientManager and its processor goroutine is running; otherwise an
+		// already-active receiver loop can drop authorizationStateWaitTdlibParameters.
+		tdjson.Send(c.clientID, `{"@type": "getOption", "name": "version"}`)
 	})
 }
 

@@ -30,7 +30,7 @@ import (
 )
 
 // NewHandler returns a slog.Handler that formats records with the same layout
-// as Logger. It lets external libraries (e.g. Meow) route their logs
+// as Logger. It lets external libraries (e.g. Prime X) route their logs
 // through this package. A nil writer defaults to os.Stderr.
 func NewHandler(w io.Writer, level Level) slog.Handler {
 	if w == nil {

@@ -1,19 +1,19 @@
 {
-    "name": "KanhaMusic",
+    "name": "Prime X Music",
     "description": "A Telegram bot that streams music into group voice chats with seamless playback and control.",
     "keywords": ["telegram", "bot", "music", "go", "voice-chat"],
-    "repository": "https://github.com/Kanha-Team/KanhaMusic",
-    "website": "https://github.com/Kanha-Team/KanhaMusic",
+    "repository": "https://github.com/PremKumar829/Premxmusic2m",
+    "website": "https://github.com/PremKumar829/Premxmusic2m",
     "stack": "container",
     "env": {
         "API_ID": {
             "description": "Your Telegram API ID from my.telegram.org.",
-            "value": "37252222",
+            "value": "",
             "required": true
         },
         "API_HASH": {
             "description": "Your Telegram API Hash from my.telegram.org.",
-            "value": "7cde4cbc12392cdecd034e5e068657de",
+            "value": "",
             "required": true
         },
         "TOKEN": {
@@ -28,7 +28,7 @@
         },
         "DB_NAME": {
             "description": "Database Name for MongoDB.",
-            "value": "MeowMusic",
+            "value": "PrimeXMusic",
             "required": false
         },
         "STRING_SESSION": {
@@ -48,7 +48,7 @@
         },
         "OWNER_ID": {
             "description": "The Telegram user ID of the bot's owner.",
-            "value": "8617644501",
+            "value": "",
             "required": true
         },
         "LOGGER_ID": {
@@ -103,12 +103,12 @@
         },
         "SUPPORT_CHAT": {
             "description": "The URL of your support chat.",
-            "value": "https://t.me/MeowClone",
+            "value": "https://t.me/PrimeXChat07",
             "required": false
         },
         "SUPPORT_CHANNEL": {
             "description": "The URL of your support channel.",
-            "value": "https://t.me/MeowCloner",
+            "value": "https://t.me/PrimeXmusicupdates",
             "required": false
         },
         "COOKIES_LINK": {

@@ -150,7 +150,7 @@ func (m *ClientManager) receiver() {
 func (m *ClientManager) handleRaw(res string) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("meow: recovered panic while handling update: %v", r)
+			log.Printf("primex: recovered panic while handling update: %v", r)
 		}
 	}()
 

@@ -1,7 +1,7 @@
 # Community Code of Conduct
 
 ## Our Standards
-We are committed to providing a friendly, safe and welcoming environment for all contributors and users of KanhaMusic, regardless of experience level, gender identity, sexual orientation, disability, personal appearance, race, ethnicity, age, or religion.
+We are committed to providing a friendly, safe and welcoming environment for all contributors and users of Prime X Music, regardless of experience level, gender identity, sexual orientation, disability, personal appearance, race, ethnicity, age, or religion.
 
 ## Responsibilities
 Community members and maintainers agree to:
@@ -10,4 +10,4 @@ Community members and maintainers agree to:
 - Focus on what is best for the community and project
 
 ## Enforcement
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainers at [@MeowClone](https://t.me/MeowClone).
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainers at [@PREMGUPTA2M](https://t.me/PREMGUPTA2M).

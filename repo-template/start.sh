@@ -1,12 +1,12 @@
 #!/bin/bash
 # ==============================================================
-# KanhaMusic - Startup Script for VPS & Servers
+# Prime X Music - Startup Script for VPS & Servers
 # ==============================================================
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-echo -e "\033[1;34m🎵 [KanhaMusic] Initializing Environment...\033[0m"
+echo -e "\033[1;34m🎵 [Prime X Music] Initializing Environment...\033[0m"
 
 # 1. Check .env configuration
 if [[ ! -f ".env" ]]; then
@@ -55,15 +55,15 @@ fi
 # 5. Start Bot with Auto-Restart loop (unless --no-restart is passed)
 if [[ "${1:-}" == "--no-restart" ]]; then
     shift
-    echo -e "\033[1;32m🚀 Starting KanhaMusic in direct mode...\033[0m"
+    echo -e "\033[1;32m🚀 Starting Prime X Music in direct mode...\033[0m"
     exec ./app "$@"
 else
-    echo -e "\033[1;32m🚀 Starting KanhaMusic (Auto-Restart Guard ON)...\033[0m"
-    echo -e "Tip: To run in background, use \033[1;33mscreen -dmS kanha bash start.sh\033[0m or systemd"
+    echo -e "\033[1;32m🚀 Starting Prime X Music (Auto-Restart Guard ON)...\033[0m"
+    echo -e "Tip: To run in background, use \033[1;33mscreen -dmS primex bash start.sh\033[0m or systemd"
     while true; do
         ./app "$@"
         EXIT_CODE=$?
-        echo -e "\033[1;33m[KanhaMusic] Process stopped with exit code $EXIT_CODE. Restarting in 3 seconds... (Press Ctrl+C to abort)\033[0m"
+        echo -e "\033[1;33m[Prime X Music] Process stopped with exit code $EXIT_CODE. Restarting in 3 seconds... (Press Ctrl+C to abort)\033[0m"
         sleep 3
     done
 fi

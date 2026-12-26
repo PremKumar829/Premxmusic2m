@@ -1,9 +1,9 @@
 services:
-  kanhamusic:
+  premxmusic:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: kanhamusic
+    container_name: premxmusic
     env_file:
       - .env
     restart: unless-stopped

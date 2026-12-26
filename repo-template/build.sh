@@ -1,13 +1,13 @@
 #!/bin/bash
 # ==============================================================
-# KanhaMusic - Build Script for VPS & Local Machines
+# Prime X Music - Build Script for VPS & Local Machines
 # ==============================================================
 set -e
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-echo -e "\033[1;34m🔨 [KanhaMusic] Starting Build Process...\033[0m"
+echo -e "\033[1;34m🔨 [Prime X Music] Starting Build Process...\033[0m"
 
 # 1. Check & Ensure Go is in PATH
 if ! command -v go >/dev/null 2>&1; then
@@ -59,6 +59,6 @@ CGO_ENABLED=1 go build -v -trimpath -ldflags="-w -s" -o app ./cmd/app/
 chmod +x app
 
 echo -e "\033[1;32m==================================================\033[0m"
-echo -e "\033[1;32m✓ KanhaMusic binary built successfully: $DIR/app\033[0m"
+echo -e "\033[1;32m✓ Prime X Music binary built successfully: $DIR/app\033[0m"
 echo -e "\033[1;32m==================================================\033[0m"
 echo -e "You can now run the bot using: \033[1;33mbash start.sh\033[0m"

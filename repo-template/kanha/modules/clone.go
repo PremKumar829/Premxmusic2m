@@ -289,22 +289,14 @@ func startCloneClient(doc *database.ClonedBot) (*td.Client, error) {
 	opts.UseFileDatabase = td.Bool(false)
 	opts.UseChatInfoDatabase = td.Bool(true)
 	opts.UseMessageDatabase = td.Bool(true)
-	opts.AuthorizationTimeout = 45 * time.Second
+	opts.AuthorizationTimeout = 60 * time.Second
 	opts.AutoRetry = &td.AutoRetry{
 		ChatNotFound:    true,
 		MessageNotFound: true,
 		MaxFloodWait:    30 * time.Second,
 	}
-	opts.TDLibOptions = &td.TDLibOptions{
-		DisableNetworkStatistics:           true,
-		DisablePersistentNetworkStatistics: true,
-		DisableTopChats:                    true,
-		IgnoreInlineThumbnails:             true,
-		UseStorageOptimizer:                true,
-		MessageUnloadDelay:                 60,
-	}
 	opts.Logger = gotdlogger.New(gotdlogger.WithHandler(
-		logger.NewHandler(os.Stderr, logger.WarnLevel),
+		logger.NewHandler(os.Stderr, logger.InfoLevel),
 	))
 
 	client, err := td.NewClient(config.APIID, config.APIHash, doc.Token, opts)
@@ -316,6 +308,20 @@ func startCloneClient(doc *database.ClonedBot) (*td.Client, error) {
 		client.Close()
 		return nil, fmt.Errorf("failed to start clone client: %s", sanitizeTokenError(err, doc.Token))
 	}
+
+	go func(c *td.Client) {
+		boolOpts := []string{
+			"disable_network_statistics",
+			"disable_persistent_network_statistics",
+			"disable_top_chats",
+			"ignore_inline_thumbnails",
+			"use_storage_optimizer",
+		}
+		for _, k := range boolOpts {
+			_ = c.SetOption(k, &td.SetOptionOpts{Value: &td.OptionValueBoolean{Value: true}})
+		}
+		_ = c.SetOption("message_unload_delay", &td.SetOptionOpts{Value: &td.OptionValueInteger{Value: 60}})
+	}(client)
 
 	username := doc.Username
 	firstName := doc.FirstName

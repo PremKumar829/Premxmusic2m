@@ -1,4 +1,4 @@
-# Global Code Owners for KanhaMusic
-* @Kanha-Team
-*.go @Kanha-Team
-.github/ @Kanha-Team
+# Global Code Owners for Prime X Music
+* @PremKumar829
+*.go @PremKumar829
+.github/ @PremKumar829
